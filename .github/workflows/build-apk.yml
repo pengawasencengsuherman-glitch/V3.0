@@ -91,14 +91,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3.8 — Pro Quant & Stabil APK
+          name: Zuhri XAU V3.9 — Rekap Capaian Sinyal APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.8, build 8) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **5 Mesin Ortogonal + Bobot Adaptif Online**: **ZF-Core V3.0**, **APEX-Q V1**, **STRAT-X V1**, **PULSE-V V1**, dan **MACRO-X V1** kini otomatis menyesuaikan bobot `[0.55× – 1.45×]` dari hasil Shadow Live (tersimpan permanen di DataStore).
-            - **Backtest Walk-Forward 60 Hari (1.400 Bar M15)**: Memanfaatkan cache historis warmup tanpa request tambahan — menampilkan uji **In-Sample 60% vs Out-of-Sample 40%**, perbandingan **Net R vs BE+1R**, dan **Jam Terbaik / Hindari (WIB)**.
-            - **Milestone & Shadow Trailing +1.0R → Geser SL ke BE**: Peringatan push/suara dan pengaman Shadow otomatis berbasis harga realistis **Bid (BUY) / Ask (SELL)**.
-            - **Koreksi Spread Ekstra Broker (`+$0.00` s/d `+$0.60`)**: Menyesuaikan filter gate, Net RR, Shadow, dan Backtest agar cocok dengan spread akun broker Anda.
-            - **Stabilitas Android Maksimal**: `NetworkCallback` otomatis mereset backoff dan menyegarkan feed seketika saat internet/Wi-Fi tersambung kembali + **1-Tap Ekspor CSV** Sinyal & Audit Log (tanpa izin penyimpanan).
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.9, build 9) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **Rekap Capaian Sinyal (100% Data Nyata Room Vault)**: Filter periode **Hari Ini / 7 Hari / 30 Hari / Semua** menampilkan **Win Rate**, **Net R**, **Profit Factor**, **Expectancy**, **Max Drawdown R**, perbandingan **BUY vs SELL**, kurva mini ekuitas R, dan rincian per **Playbook A–D**.
+            - **Asisten AI Pendamping (Opsional / Placeholder)**: Terpisah penuh dari 5 mesin utama (saat ini menampilkan contoh placeholder karena membutuhkan Firebase AI Logic; seluruh mesin sinyal tetap jalan normal 24/5 tanpa AI).
+            - **Termasuk Semua Peningkatan v3.8**: Bobot adaptif otomatis antar 5 mesin, backtest walk-forward 60 hari (1.400 bar M15) + BE+1R + jam terbaik/hindari WIB, milestone +1.0R geser SL ke BE, koreksi spread broker, `NetworkCallback` auto-refresh, dan 1-Tap Ekspor CSV.
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

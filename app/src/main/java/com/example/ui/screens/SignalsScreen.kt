@@ -43,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
 import com.example.core.PlaybookType
+import com.example.core.RecapPeriod
 import com.example.core.SignalDirection
+import com.example.core.SignalRecapCalculator
 import com.example.core.SignalStatus
 import com.example.core.TradingSignal
+import com.example.data.ai.AiInsightResult
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TerminalCard
@@ -71,9 +74,18 @@ import java.util.Locale
 fun SignalsScreen(
     snapshot: EngineSnapshot,
     signals: List<TradingSignal>,
-    onUpdateOutcome: (TradingSignal, SignalStatus, Double?) -> Unit
+    nowTickMs: Long,
+    aiInsight: AiInsightResult?,
+    onUpdateOutcome: (TradingSignal, SignalStatus, Double?) -> Unit,
+    onRequestAiReview: (com.example.core.SignalRecapSummary) -> Unit,
+    onRequestAiMacro: () -> Unit,
+    onDismissAiInsight: () -> Unit
 ) {
     var filter by remember { mutableStateOf("SEMUA") }
+    var recapPeriod by remember { mutableStateOf(RecapPeriod.DAYS_30) }
+    val recap = remember(signals, recapPeriod, nowTickMs / 60_000L) {
+        SignalRecapCalculator.compute(signals, recapPeriod, nowTickMs)
+    }
     val filtered = remember(signals, filter) {
         when (filter) {
             "BUY" -> signals.filter { it.direction == SignalDirection.BUY }
@@ -93,6 +105,26 @@ fun SignalsScreen(
             .testTag("signals_screen_list"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Signal Performance Recap Card (100% real data from Room Vault)
+        item {
+            SignalRecapCard(
+                recap = recap,
+                selectedPeriod = recapPeriod,
+                shadowSummary = snapshot.shadowSummary,
+                onSelectPeriod = { recapPeriod = it }
+            )
+        }
+
+        // 2. Optional AI Companion Card (clearly labeled placeholder — requires Firebase)
+        item {
+            AiCompanionOptionalCard(
+                insight = aiInsight,
+                onRequestReview = { onRequestAiReview(recap) },
+                onRequestMacro = onRequestAiMacro,
+                onDismissInsight = onDismissAiInsight
+            )
+        }
+
         // Playbook A-D Live Eligibility Matrix
         item {
             TerminalCard {

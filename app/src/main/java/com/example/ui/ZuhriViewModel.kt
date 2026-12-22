@@ -15,9 +15,13 @@ import com.example.core.LotCalculationResult
 import com.example.core.MonteCarloResult
 import com.example.core.ResonanceMismatchResult
 import com.example.core.SignalDirection
+import com.example.core.SignalRecapSummary
 import com.example.core.SignalStatus
 import com.example.core.TradingSignal
 import com.example.core.ZfCoreEngine
+import com.example.data.ai.AiCompanionRepository
+import com.example.data.ai.AiInsightResult
+import com.example.data.ai.PlaceholderAiCompanionRepository
 import com.example.service.ZuhriSignalService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -41,6 +45,7 @@ enum class NavTab(val label: String) {
 class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ZuhriApp
     private val repo = app.repository
+    private val aiRepository: AiCompanionRepository = PlaceholderAiCompanionRepository()
 
     val snapshot: StateFlow<EngineSnapshot> = repo.snapshot
     val config: StateFlow<EngineConfig> = repo.configFlow.stateIn(
@@ -82,6 +87,9 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isRunningBacktest = MutableStateFlow(false)
     val isRunningBacktest: StateFlow<Boolean> = _isRunningBacktest.asStateFlow()
+
+    private val _aiInsight = MutableStateFlow<AiInsightResult?>(null)
+    val aiInsight: StateFlow<AiInsightResult?> = _aiInsight.asStateFlow()
 
     val resonanceMismatch: StateFlow<ResonanceMismatchResult> = combine(signals, config) { sigs, cfg ->
         val closed = sigs.filter {
@@ -182,6 +190,22 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
 
     fun testVoiceAlert(direction: SignalDirection) {
         repo.testVoiceAlert(direction)
+    }
+
+    fun requestAiJournalReview(recap: SignalRecapSummary) {
+        viewModelScope.launch {
+            _aiInsight.value = aiRepository.reviewPerformance(recap)
+        }
+    }
+
+    fun requestAiMacroSummary() {
+        viewModelScope.launch {
+            _aiInsight.value = aiRepository.summarizeMacroRisk(snapshot.value)
+        }
+    }
+
+    fun dismissAiInsight() {
+        _aiInsight.value = null
     }
 
     fun computeLotPreview(

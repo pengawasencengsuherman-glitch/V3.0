@@ -138,6 +138,7 @@ private fun ZuhriTerminalRoot(viewModel: ZuhriViewModel) {
     val backtestReport by viewModel.backtestReport.collectAsStateWithLifecycle()
     val isRunningBacktest by viewModel.isRunningBacktest.collectAsStateWithLifecycle()
     val resonance by viewModel.resonanceMismatch.collectAsStateWithLifecycle()
+    val aiInsight by viewModel.aiInsight.collectAsStateWithLifecycle()
 
     // Request POST_NOTIFICATIONS cleanly on Android 13+ before starting 24/5 service
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -239,6 +240,7 @@ private fun ZuhriTerminalRoot(viewModel: ZuhriViewModel) {
                             backtestReport = backtestReport,
                             isRunningBacktest = isRunningBacktest,
                             resonance = resonance,
+                            aiInsight = aiInsight,
                             viewModel = viewModel
                         )
                     }
@@ -315,6 +317,7 @@ private fun ZuhriTerminalRoot(viewModel: ZuhriViewModel) {
                         backtestReport = backtestReport,
                         isRunningBacktest = isRunningBacktest,
                         resonance = resonance,
+                        aiInsight = aiInsight,
                         viewModel = viewModel
                     )
                 }
@@ -358,7 +361,7 @@ private fun TerminalTopBar(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (serviceEnabled) "v3.8 · 24/5 · 5 MESIN LIVE" else "v3.8 · MODE UI · 5 MESIN LIVE",
+                    text = if (serviceEnabled) "v3.9 · 24/5 · 5 MESIN LIVE" else "v3.9 · MODE UI · 5 MESIN LIVE",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSecondary
                 )
@@ -415,6 +418,7 @@ private fun TabContentArea(
     backtestReport: com.example.core.BacktestReport?,
     isRunningBacktest: Boolean,
     resonance: com.example.core.ResonanceMismatchResult,
+    aiInsight: com.example.data.ai.AiInsightResult?,
     viewModel: ZuhriViewModel
 ) {
     when (selectedTab) {
@@ -431,7 +435,12 @@ private fun TabContentArea(
         NavTab.SIGNALS -> SignalsScreen(
             snapshot = snapshot,
             signals = signals,
-            onUpdateOutcome = viewModel::updateSignalOutcome
+            nowTickMs = nowTickMs,
+            aiInsight = aiInsight,
+            onUpdateOutcome = viewModel::updateSignalOutcome,
+            onRequestAiReview = viewModel::requestAiJournalReview,
+            onRequestAiMacro = viewModel::requestAiMacroSummary,
+            onDismissAiInsight = viewModel::dismissAiInsight
         )
         NavTab.ENGINE -> EngineScreen(snapshot = snapshot)
         NavTab.CALC -> CalculatorScreen(
