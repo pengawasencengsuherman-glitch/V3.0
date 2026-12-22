@@ -361,7 +361,7 @@ private fun TerminalTopBar(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (serviceEnabled) "v3.9 · 24/5 · 5 MESIN LIVE" else "v3.9 · MODE UI · 5 MESIN LIVE",
+                    text = if (serviceEnabled) "v4.0 · 24/5 · 5 MESIN LIVE" else "v4.0 · MODE UI · 5 MESIN LIVE",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSecondary
                 )
@@ -467,6 +467,9 @@ private fun TabContentArea(
             onUnlockCooldown = viewModel::unlockCooldown,
             onResetDrawdown = viewModel::resetDrawdown,
             onTestVoiceAlert = viewModel::testVoiceAlert,
+            onResetAdaptiveAndShadow = viewModel::resetAdaptiveAndShadow,
+            onExportBackupJson = viewModel::exportBackupJson,
+            onImportBackupJson = viewModel::importBackupJson,
             onOpenBlueprint = { viewModel.setBlueprintSheetVisible(true) }
         )
     }

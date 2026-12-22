@@ -50,6 +50,8 @@ class SettingsStore(private val context: Context) {
         val SHADOW_NET_R = doublePreferencesKey("shadow_net_r")
         val BROKER_SPREAD_OFFSET = doublePreferencesKey("broker_spread_offset_usd")
         val ADAPTIVE_WEIGHTS_JSON = stringPreferencesKey("adaptive_weights_json")
+        val MIN_CONFLUENCE_ALERTS = intPreferencesKey("min_confluence_alerts")
+        val BE_PROTECTED_KEYS = stringPreferencesKey("be_protected_signal_keys")
     }
 
     val configFlow: Flow<EngineConfig> = context.dataStore.data.map { p ->
@@ -79,7 +81,8 @@ class SettingsStore(private val context: Context) {
             currentFloatingPnlUsd = p[Keys.FLOATING_PNL] ?: 0.0,
             cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
             consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0,
-            brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0)
+            brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0),
+            minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5)
         )
     }
 
@@ -111,7 +114,8 @@ class SettingsStore(private val context: Context) {
                 currentFloatingPnlUsd = p[Keys.FLOATING_PNL] ?: 0.0,
                 cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
                 consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0,
-                brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0)
+                brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0),
+                minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5)
             )
             val next = transform(current)
             p[Keys.EQUITY] = next.equityUsd
@@ -139,6 +143,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.COOLDOWN_UNTIL] = next.cooldownUntilMs
             p[Keys.CONSEC_LOSSES] = next.consecutiveLosses
             p[Keys.BROKER_SPREAD_OFFSET] = next.brokerSpreadOffsetUsd.coerceIn(0.0, 2.0)
+            p[Keys.MIN_CONFLUENCE_ALERTS] = next.minConfluenceAlerts.coerceIn(2, 5)
         }
     }
 
@@ -178,6 +183,18 @@ class SettingsStore(private val context: Context) {
     suspend fun saveAdaptiveWeightsJson(json: String) {
         context.dataStore.edit { p ->
             p[Keys.ADAPTIVE_WEIGHTS_JSON] = json
+        }
+    }
+
+    suspend fun loadBeProtectedKeys(): Set<String> {
+        val raw = context.dataStore.data.first()[Keys.BE_PROTECTED_KEYS].orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return raw.split('|').filter { it.isNotBlank() }.toSet()
+    }
+
+    suspend fun saveBeProtectedKeys(keys: Set<String>) {
+        context.dataStore.edit { p ->
+            p[Keys.BE_PROTECTED_KEYS] = keys.toList().takeLast(50).joinToString("|")
         }
     }
 }

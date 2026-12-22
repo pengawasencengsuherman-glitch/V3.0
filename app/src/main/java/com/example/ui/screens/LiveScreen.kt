@@ -392,7 +392,11 @@ fun LiveScreen(
                 LiveCandlestickChart(
                     candles = candles,
                     livePrice = quote?.mid,
-                    activeSignal = snapshot.activeSignal
+                    activeSignal = snapshot.activeSignal,
+                    pullbackZone = snapshot.pullbackZone,
+                    refEntry = snapshot.activeSignal?.entryPrice ?: snapshot.simpleVerdict.entryPrice,
+                    refSl = snapshot.activeSignal?.stopLoss ?: snapshot.simpleVerdict.stopLoss,
+                    refTp1 = snapshot.activeSignal?.tp1Price ?: snapshot.simpleVerdict.takeProfit
                 )
             }
         }

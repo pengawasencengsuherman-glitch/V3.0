@@ -192,6 +192,30 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
         repo.testVoiceAlert(direction)
     }
 
+    fun resetAdaptiveAndShadow() {
+        viewModelScope.launch {
+            repo.resetAdaptiveAndShadow()
+        }
+    }
+
+    fun exportBackupJson(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val json = withContext(Dispatchers.IO) {
+                repo.exportBackupJson()
+            }
+            onReady(json)
+        }
+    }
+
+    fun importBackupJson(rawJson: String, onDone: (Result<Int>) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                repo.importBackupJson(rawJson)
+            }
+            onDone(result)
+        }
+    }
+
     fun requestAiJournalReview(recap: SignalRecapSummary) {
         viewModelScope.launch {
             _aiInsight.value = aiRepository.reviewPerformance(recap)

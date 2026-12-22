@@ -253,6 +253,12 @@ fun SignalRecapCard(
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
             color = IceCyan
         )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "Evaluasi otomatis TP1 / BE (+1.0R) / SL / Time-Stop aktif dari harga live & catch-up M15.",
+            style = MaterialTheme.typography.labelSmall,
+            color = InkTertiary
+        )
     }
 }
 

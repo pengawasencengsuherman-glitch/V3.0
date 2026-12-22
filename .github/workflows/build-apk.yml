@@ -91,12 +91,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3.9 — Rekap Capaian Sinyal APK
+          name: Zuhri XAU V4.0 — Auto-Evaluasi, Grafik & Backup APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.9, build 9) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **Rekap Capaian Sinyal (100% Data Nyata Room Vault)**: Filter periode **Hari Ini / 7 Hari / 30 Hari / Semua** menampilkan **Win Rate**, **Net R**, **Profit Factor**, **Expectancy**, **Max Drawdown R**, perbandingan **BUY vs SELL**, kurva mini ekuitas R, dan rincian per **Playbook A–D**.
-            - **Asisten AI Pendamping (Opsional / Placeholder)**: Terpisah penuh dari 5 mesin utama (saat ini menampilkan contoh placeholder karena membutuhkan Firebase AI Logic; seluruh mesin sinyal tetap jalan normal 24/5 tanpa AI).
-            - **Termasuk Semua Peningkatan v3.8**: Bobot adaptif otomatis antar 5 mesin, backtest walk-forward 60 hari (1.400 bar M15) + BE+1R + jam terbaik/hindari WIB, milestone +1.0R geser SL ke BE, koreksi spread broker, `NetworkCallback` auto-refresh, dan 1-Tap Ekspor CSV.
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v4.0, build 10) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **Evaluasi Otomatis Sinyal (TP1 / BE +1.0R / SL / Time-Stop)**: Menutup sinyal aktif otomatis dari harga live Bid/Ask dan catch-up candle M15 agar Rekap Capaian selalu akurat (tombol manual tetap tersedia).
+            - **Filter Minimal Mesin Searah untuk Alert**: Pilih ambang push & suara konfluensi **2/5, 3/5 (default), 4/5, atau 5/5** langsung dari tab Kontrol.
+            - **Grafik Candlestick Lebih Jelas**: Menampilkan zona **Pullback (PB)** berbayang, garis **Entry, SL, TP1** untuk sinyal aktif maupun setup konfluensi, skala harga kanan yang presisi, dan ringkasan **E / SL / TP1** di bawah grafik.
+            - **Backup & Pulihkan JSON (Tanpa Izin Penyimpanan)**: Simpan/bagikan backup penuh (riwayat sinyal, bobot adaptif, shadow live, dan pengaturan risiko) serta impor kembali kapan saja, plus tombol **Reset Bobot Adaptif & Shadow Live** dengan konfirmasi 2-ketuk.
+            - **Asisten AI Pendamping**: Tetap disiapkan untuk aktivasi nanti lewat Firebase AI Logic (tidak mengganggu jalannya 5 mesin sinyal 24/5).
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

@@ -294,7 +294,8 @@ data class EngineConfig(
     val monthlyRealizedPnlUsd: Double = 0.0,
     val cooldownUntilMs: Long = 0L,
     val consecutiveLosses: Int = 0,
-    val brokerSpreadOffsetUsd: Double = 0.0
+    val brokerSpreadOffsetUsd: Double = 0.0,
+    val minConfluenceAlerts: Int = 3
 )
 
 @Immutable

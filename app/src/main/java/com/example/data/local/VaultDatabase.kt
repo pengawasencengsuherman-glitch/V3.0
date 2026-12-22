@@ -23,6 +23,15 @@ interface SignalDao {
 
     @Query("SELECT * FROM signal_history WHERE idempotencyKey = :key LIMIT 1")
     suspend fun findByKey(key: String): SignalEntity?
+
+    @Query("SELECT * FROM signal_history WHERE status IN ('ACTIVE', 'EXECUTED') ORDER BY timestampMs ASC")
+    suspend fun getOpenSignals(): List<SignalEntity>
+
+    @Query("SELECT * FROM signal_history ORDER BY timestampMs DESC")
+    suspend fun getAllSignalsOnce(): List<SignalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIfAbsent(signals: List<SignalEntity>)
 }
 
 @Dao

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.Candle
 import com.example.core.Indicators
+import com.example.core.PullbackEntryZone
 import com.example.core.TradingSignal
 import com.example.ui.theme.BullionGold
 import com.example.ui.theme.CrimsonSell
@@ -60,7 +61,11 @@ fun LiveCandlestickChart(
     candles: List<Candle>,
     livePrice: Double?,
     activeSignal: TradingSignal?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pullbackZone: PullbackEntryZone? = null,
+    refEntry: Double? = activeSignal?.entryPrice,
+    refSl: Double? = activeSignal?.stopLoss,
+    refTp1: Double? = activeSignal?.tp1Price
 ) {
     val desc = stringResource(R.string.cd_chart_canvas)
     val visibleCandles = remember(candles) { candles.takeLast(52) }
@@ -69,6 +74,36 @@ fun LiveCandlestickChart(
 
     var selectedIdx by remember(visibleCandles.size) { mutableIntStateOf(-1) }
     val inspected = if (selectedIdx in visibleCandles.indices) visibleCandles[selectedIdx] else visibleCandles.lastOrNull()
+
+    val plotBounds = remember(visibleCandles, livePrice, refEntry, refSl, refTp1, pullbackZone) {
+        if (visibleCandles.isEmpty()) 0.0 to 1.0
+        else {
+            var lo = visibleCandles.minOf { it.low }
+            var hi = visibleCandles.maxOf { it.high }
+            if (livePrice != null) {
+                lo = min(lo, livePrice)
+                hi = max(hi, livePrice)
+            }
+            if (refEntry != null) {
+                lo = min(lo, refEntry)
+                hi = max(hi, refEntry)
+            }
+            if (refSl != null) {
+                lo = min(lo, refSl)
+                hi = max(hi, refSl)
+            }
+            if (refTp1 != null) {
+                lo = min(lo, refTp1)
+                hi = max(hi, refTp1)
+            }
+            if (pullbackZone != null) {
+                lo = min(lo, pullbackZone.zoneLow)
+                hi = max(hi, pullbackZone.zoneHigh)
+            }
+            val pad = max((hi - lo) * 0.08, 0.5)
+            (lo - pad) to (hi + pad)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -102,8 +137,12 @@ fun LiveCandlestickChart(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LegendDot(color = BullionGold, label = "VWAP")
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 LegendDot(color = IceCyan, label = "EMA20")
+                if (pullbackZone != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    LegendDot(color = BullionGold.copy(alpha = 0.5f), label = "PB")
+                }
             }
         }
 
@@ -112,7 +151,7 @@ fun LiveCandlestickChart(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(210.dp)
+                .height(220.dp)
                 .semantics { contentDescription = desc }
         ) {
             if (visibleCandles.isEmpty()) {
@@ -124,12 +163,16 @@ fun LiveCandlestickChart(
                     )
                 }
             } else {
+                val minP = plotBounds.first
+                val maxP = plotBounds.second
+                val span = max(maxP - minP, 1e-4)
+
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(visibleCandles.size) {
                             detectTapGestures { offset ->
-                                val plotW = (size.width - 58.dp.toPx()).coerceAtLeast(10f)
+                                val plotW = (size.width - 62.dp.toPx()).coerceAtLeast(10f)
                                 val idx = ((offset.x / plotW) * visibleCandles.size)
                                     .toInt()
                                     .coerceIn(0, visibleCandles.lastIndex)
@@ -141,7 +184,7 @@ fun LiveCandlestickChart(
                                 onDragEnd = { selectedIdx = -1 },
                                 onDragCancel = { selectedIdx = -1 }
                             ) { change, _ ->
-                                val plotW = (size.width - 58.dp.toPx()).coerceAtLeast(10f)
+                                val plotW = (size.width - 62.dp.toPx()).coerceAtLeast(10f)
                                 val idx = ((change.position.x / plotW) * visibleCandles.size)
                                     .toInt()
                                     .coerceIn(0, visibleCandles.lastIndex)
@@ -149,24 +192,9 @@ fun LiveCandlestickChart(
                             }
                         }
                 ) {
-                    val priceRightGutter = 58.dp.toPx()
+                    val priceRightGutter = 62.dp.toPx()
                     val chartW = (size.width - priceRightGutter).coerceAtLeast(10f)
                     val chartH = size.height - 8f
-
-                    var minP = visibleCandles.minOf { it.low }
-                    var maxP = visibleCandles.maxOf { it.high }
-                    if (livePrice != null) {
-                        minP = min(minP, livePrice)
-                        maxP = max(maxP, livePrice)
-                    }
-                    if (activeSignal != null) {
-                        minP = min(minP, min(activeSignal.stopLoss, activeSignal.tp1Price))
-                        maxP = max(maxP, max(activeSignal.stopLoss, activeSignal.tp1Price))
-                    }
-                    val pad = max((maxP - minP) * 0.08, 0.5)
-                    minP -= pad
-                    maxP += pad
-                    val span = max(maxP - minP, 1e-4)
 
                     fun yOf(price: Double): Float {
                         return (chartH - ((price - minP) / span) * chartH).toFloat()
@@ -182,6 +210,17 @@ fun LiveCandlestickChart(
                             end = Offset(chartW, y),
                             strokeWidth = 1f,
                             pathEffect = dashEffect
+                        )
+                    }
+
+                    // Shaded Pullback Entry Zone band (behind candles)
+                    if (pullbackZone != null) {
+                        val topY = yOf(pullbackZone.zoneHigh).coerceIn(0f, chartH)
+                        val botY = yOf(pullbackZone.zoneLow).coerceIn(0f, chartH)
+                        drawRect(
+                            color = BullionGold.copy(alpha = 0.14f),
+                            topLeft = Offset(0f, topY),
+                            size = Size(chartW, max(botY - topY, 3f))
                         )
                     }
 
@@ -232,19 +271,30 @@ fun LiveCandlestickChart(
                         drawPath(path, color = IceCyan.copy(alpha = 0.85f), style = Stroke(width = 1.8f, cap = StrokeCap.Round))
                     }
 
-                    // Signal overlays
-                    if (activeSignal != null) {
+                    // Entry / SL / TP1 overlays (works for ZF-Core AND confluence setups)
+                    if (refEntry != null) {
+                        drawLine(
+                            color = IceCyan.copy(alpha = 0.9f),
+                            start = Offset(0f, yOf(refEntry)),
+                            end = Offset(chartW, yOf(refEntry)),
+                            strokeWidth = 1.8f,
+                            pathEffect = dashEffect
+                        )
+                    }
+                    if (refSl != null) {
                         drawLine(
                             color = CrimsonSell,
-                            start = Offset(0f, yOf(activeSignal.stopLoss)),
-                            end = Offset(chartW, yOf(activeSignal.stopLoss)),
+                            start = Offset(0f, yOf(refSl)),
+                            end = Offset(chartW, yOf(refSl)),
                             strokeWidth = 2f,
                             pathEffect = dashEffect
                         )
+                    }
+                    if (refTp1 != null) {
                         drawLine(
                             color = EmeraldBuy,
-                            start = Offset(0f, yOf(activeSignal.tp1Price)),
-                            end = Offset(chartW, yOf(activeSignal.tp1Price)),
+                            start = Offset(0f, yOf(refTp1)),
+                            end = Offset(chartW, yOf(refTp1)),
                             strokeWidth = 2f,
                             pathEffect = dashEffect
                         )
@@ -274,10 +324,8 @@ fun LiveCandlestickChart(
                     }
                 }
 
-                // Right price scale labels (lightweight Compose overlay)
-                val minLabel = visibleCandles.minOf { it.low }
-                val maxLabel = visibleCandles.maxOf { it.high }
-                val midLabel = (minLabel + maxLabel) / 2.0
+                // Right price scale labels aligned to actual plotted bounds (includes SL/TP/Pullback)
+                val midLabel = (minP + maxP) / 2.0
                 Column(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -286,7 +334,7 @@ fun LiveCandlestickChart(
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = String.format(Locale.US, "%.1f", maxLabel),
+                        text = String.format(Locale.US, "%.1f", maxP),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                         color = InkTertiary
                     )
@@ -298,11 +346,36 @@ fun LiveCandlestickChart(
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
-                        text = String.format(Locale.US, "%.1f", minLabel),
+                        text = String.format(Locale.US, "%.1f", minP),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                         color = InkTertiary
                     )
                 }
+            }
+        }
+
+        // Compact Entry / SL / TP1 / Pullback readout strip below chart when active
+        if (refEntry != null && refSl != null && refTp1 != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = String.format(Locale.US, "E %.2f", refEntry),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                    color = IceCyan
+                )
+                Text(
+                    text = String.format(Locale.US, "SL %.2f", refSl),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                    color = CrimsonSell
+                )
+                Text(
+                    text = String.format(Locale.US, "TP1 %.2f", refTp1),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                    color = EmeraldBuy
+                )
             }
         }
     }

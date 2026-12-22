@@ -23,12 +23,17 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +48,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,9 +102,35 @@ fun ControlScreen(
     onUnlockCooldown: () -> Unit,
     onResetDrawdown: (String) -> Unit,
     onTestVoiceAlert: (SignalDirection) -> Unit,
+    onResetAdaptiveAndShadow: () -> Unit,
+    onExportBackupJson: ((String) -> Unit) -> Unit,
+    onImportBackupJson: (String, (Result<Int>) -> Unit) -> Unit,
     onOpenBlueprint: () -> Unit
 ) {
     val exportContext = LocalContext.current
+    var backupFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var confirmResetAdaptive by remember { mutableStateOf(false) }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = runCatching {
+            exportContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        if (raw.isNullOrBlank()) {
+            backupFeedback = "File backup tidak dapat dibaca atau kosong." to false
+            return@rememberLauncherForActivityResult
+        }
+        onImportBackupJson(raw) { result ->
+            result.onSuccess { count ->
+                backupFeedback = "Berhasil memulihkan backup ($count sinyal diproses)." to true
+            }.onFailure { err ->
+                backupFeedback = "Gagal impor: ${err.message ?: "format JSON tidak valid"}" to false
+            }
+        }
+    }
+
     val inCooldown = config.cooldownUntilMs > nowTickMs
     val cooldownRemainMs = (config.cooldownUntilMs - nowTickMs).coerceAtLeast(0L)
 
@@ -142,8 +177,8 @@ fun ControlScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
-                    title = "Notifikasi Khusus Konfluensi 2/5 – 5/5",
-                    subtitle = "Pola getar khusus saat minimal 2 dari 5 mesin (ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X) searah.",
+                    title = "Notifikasi Khusus Konfluensi ${config.minConfluenceAlerts}/5 – 5/5",
+                    subtitle = "Pola getar khusus saat minimal ${config.minConfluenceAlerts} dari 5 mesin (ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X) searah.",
                     checked = config.notifyOnConfluence,
                     testTag = "confluence_notif_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnConfluence = enabled) } }
@@ -151,11 +186,32 @@ fun ControlScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
                     title = "Suara Sinyal Searah (BUY / SELL)",
-                    subtitle = "Pengumuman suara otomatis saat 2/5 s/d 5/5 mesin valid searah (offline, tanpa API key).",
+                    subtitle = "Pengumuman suara otomatis saat ${config.minConfluenceAlerts}/5 s/d 5/5 mesin valid searah (offline, tanpa API key).",
                     checked = config.voiceAlertOnConfluence,
                     testTag = "voice_alert_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(voiceAlertOnConfluence = enabled) } }
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Minimal Mesin Searah untuk Alert (aktif: ${config.minConfluenceAlerts}/5)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(2, 3, 4, 5).forEach { minReq ->
+                        val selected = config.minConfluenceAlerts.coerceIn(2, 5) == minReq
+                        BrokerChip(
+                            label = if (minReq == 3) "$minReq/5 ★" else "$minReq/5",
+                            selected = selected,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("min_confluence_chip_$minReq")
+                        ) {
+                            onUpdateConfig { it.copy(minConfluenceAlerts = minReq) }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
@@ -398,30 +454,148 @@ fun ControlScreen(
             }
         }
 
-        // 6. Export CSV (Zero Storage Permission) & Immutable Audit Log
+        // 6. Backup / Restore JSON, Reset Adaptive & Shadow, and Export CSV (Zero Storage Permission)
         item {
-            OutlinedButton(
-                onClick = {
-                    val csv = buildCsvExport(signals, auditLogs)
-                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/csv"
-                        putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V3.8 - Export Sinyal & Audit Log")
-                        putExtra(Intent.EXTRA_TEXT, csv)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            TerminalCard(borderColor = IceCyan.copy(alpha = 0.3f)) {
+                SectionHeader(
+                    title = "Backup, Pulihkan & Reset Mesin",
+                    badge = "AMAN",
+                    badgeColor = IceCyan
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Backup JSON menyimpan riwayat sinyal, bobot adaptif, statistik shadow live, dan pengaturan risiko tanpa izin penyimpanan.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            onExportBackupJson { json ->
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.0 - Backup JSON")
+                                    putExtra(Intent.EXTRA_TEXT, json)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching {
+                                    exportContext.startActivity(Intent.createChooser(sendIntent, "Simpan / Bagikan Backup JSON"))
+                                    backupFeedback = "Backup JSON siap dibagikan atau disimpan." to true
+                                }.onFailure {
+                                    backupFeedback = "Gagal membuka menu bagikan backup." to false
+                                }
+                            }
+                        },
+                        border = BorderStroke(1.dp, BullionGold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("export_backup_json_button")
+                    ) {
+                        Icon(Icons.Rounded.Backup, contentDescription = null, tint = BullionGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Backup JSON", color = BullionGold, maxLines = 1)
                     }
-                    runCatching {
-                        exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V3.8"))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            }.onFailure {
+                                backupFeedback = "Tidak ada pemilih file di perangkat ini." to false
+                            }
+                        },
+                        border = BorderStroke(1.dp, EmeraldBuy.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("import_backup_json_button")
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, tint = EmeraldBuy, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Impor JSON", color = EmeraldBuy, maxLines = 1)
                     }
-                },
-                border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("export_csv_button")
-            ) {
-                Icon(Icons.Rounded.Share, contentDescription = null, tint = IceCyan, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("1-Tap Ekspor CSV (Sinyal & Audit Log)", color = IceCyan, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val csv = buildCsvExport(signals, auditLogs)
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/csv"
+                            putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.0 - Export Sinyal & Audit Log")
+                            putExtra(Intent.EXTRA_TEXT, csv)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching {
+                            exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.0"))
+                        }
+                    },
+                    border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("export_csv_button")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, tint = IceCyan, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("1-Tap Ekspor CSV (Sinyal & Audit Log)", color = IceCyan, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        if (!confirmResetAdaptive) {
+                            confirmResetAdaptive = true
+                        } else {
+                            confirmResetAdaptive = false
+                            onResetAdaptiveAndShadow()
+                            backupFeedback = "Bobot adaptif 5 mesin & statistik Shadow Live direset." to true
+                        }
+                    },
+                    border = BorderStroke(1.dp, if (confirmResetAdaptive) CrimsonSell else AmberGate.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("reset_adaptive_shadow_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        tint = if (confirmResetAdaptive) CrimsonSell else AmberGate,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (confirmResetAdaptive) "Ketuk Sekali Lagi untuk Konfirmasi Reset" else "Reset Bobot Adaptif & Shadow Live",
+                        color = if (confirmResetAdaptive) CrimsonSell else AmberGate,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (confirmResetAdaptive) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Riwayat sinyal di Room Vault tetap aman dan tidak dihapus.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkTertiary
+                    )
+                }
+                backupFeedback?.let { (msg, isOk) ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isOk) EmeraldDim.copy(alpha = 0.45f) else CrimsonDim.copy(alpha = 0.45f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isOk) EmeraldBuy else CrimsonSell
+                        )
+                    }
+                }
             }
         }
         item {

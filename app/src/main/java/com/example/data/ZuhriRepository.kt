@@ -3,6 +3,8 @@ package com.example.data
 import com.example.core.AdaptiveWeightTracker
 import com.example.core.ApexQuantEngine
 import com.example.core.AuditLogItem
+import com.example.core.BackupPayload
+import com.example.core.BackupSerializer
 import com.example.core.BasisCalibrator
 import com.example.core.Candle
 import com.example.core.ChartTimeframe
@@ -22,6 +24,7 @@ import com.example.core.MarketRegime
 import com.example.core.MarketSession
 import com.example.core.MarketSessionClock
 import com.example.core.PulseVolEngine
+import com.example.core.SignalAutoResolver
 import com.example.core.SignalDirection
 import com.example.core.SignalStatus
 import com.example.core.StratStructEngine
@@ -125,6 +128,8 @@ class ZuhriRepository(
     private var shadowLosses = 0
     private var shadowNetR = 0.0
     private var adaptiveStats: Map<String, EnginePerfStat> = AdaptiveWeightTracker.emptyMap()
+    private val beProtectedKeys = mutableSetOf<String>()
+    private var lastAutoResolveCheckMs = 0L
 
     private var lastOhlcvSyncMs = 0L
     private var lastMacroSyncMs = 0L
@@ -147,6 +152,8 @@ class ZuhriRepository(
             if (loadedWeights.isNotEmpty()) {
                 adaptiveStats = loadedWeights
             }
+            val loadedBe = runCatching { settingsStore.loadBeProtectedKeys() }.getOrDefault(emptySet())
+            beProtectedKeys.addAll(loadedBe)
         }
     }
 
@@ -780,9 +787,11 @@ class ZuhriRepository(
         } else null
 
         val pairKey = confluence.pairIdempotencyKey
+        val minReq = config.minConfluenceAlerts.coerceIn(2, 5)
         val dirCooldownPassed = confluence.direction != lastConfluenceAlertDir ||
             (nowMs - lastConfluenceAlertAtMs) >= 10L * 60_000L
         if (confluence.isStrongConfluence &&
+            confluence.agreementCount >= minReq &&
             globalSafety.isSafeForConfluenceAlert &&
             pairKey != null &&
             pairKey != lastNotifiedConfluenceKey &&
@@ -960,6 +969,39 @@ class ZuhriRepository(
             }
         }
 
+        // Automatic live/catch-up outcome resolver for ALL open archived signals (throttled every 5s or on new M15 bar)
+        if (isNewM15Bar || nowMs - lastAutoResolveCheckMs >= 5_000L) {
+            lastAutoResolveCheckMs = nowMs
+            val openEntities = withContext(Dispatchers.IO) {
+                database.signalDao().getOpenSignals()
+            }
+            var beChanged = false
+            for (entity in openEntities) {
+                val sig = entity.toDomain()
+                val alreadyBe = sig.idempotencyKey in beProtectedKeys
+                val res = SignalAutoResolver.evaluateSignal(
+                    signal = sig,
+                    quote = effectiveQuote,
+                    candlesM15AfterSignal = evalM15,
+                    nowMs = nowMs,
+                    alreadyMovedToBe = alreadyBe
+                ) ?: continue
+                if (res.reason == "BE_ARMED") {
+                    if (beProtectedKeys.add(sig.idempotencyKey)) {
+                        beChanged = true
+                        logAudit("INFO", "Otomatis +1.0R -> BE Siap", "Sinyal ${sig.playbook.code} ${sig.direction.label} dilindungi di titik modal.")
+                    }
+                } else {
+                    if (beProtectedKeys.remove(sig.idempotencyKey)) beChanged = true
+                    updateSignalOutcome(sig, res.newStatus, res.realizedR)
+                    logAudit("SIGNAL", "Evaluasi Otomatis · ${res.newStatus.label}", res.reason)
+                }
+            }
+            if (beChanged) {
+                runCatching { settingsStore.saveBeProtectedKeys(beProtectedKeys.toSet()) }
+            }
+        }
+
         // Throttle status bar notification (every 10s or immediately on state/signal/confluence change)
         val statusStateKey = "${updated.systemState}|${updated.activeSignal?.idempotencyKey}|${updated.confluence.status}|${updated.confluence.agreementCount}"
         if (config.serviceEnabled && (nowMs - lastStatusNotifMs >= 10_000L || statusStateKey != lastStatusStateKey)) {
@@ -1026,6 +1068,78 @@ class ZuhriRepository(
 
     suspend fun saveConfig(transform: (EngineConfig) -> EngineConfig) {
         settingsStore.updateConfig(transform)
+    }
+
+    suspend fun resetAdaptiveAndShadow() {
+        shadowWins = 0
+        shadowLosses = 0
+        shadowNetR = 0.0
+        activeShadow = null
+        adaptiveStats = AdaptiveWeightTracker.emptyMap()
+        beProtectedKeys.clear()
+        runCatching {
+            settingsStore.saveShadowStats(0, 0, 0.0)
+            settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
+            settingsStore.saveBeProtectedKeys(emptySet())
+        }
+        _snapshot.update {
+            it.copy(
+                shadowSummary = "Belum ada hasil shadow live (baru direset).",
+                adaptiveWeightsSummary = AdaptiveWeightTracker.formatSummary(adaptiveStats)
+            )
+        }
+        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 5 mesin dikembalikan ke 1.00× netral.")
+    }
+
+    suspend fun exportBackupJson(): String {
+        val allSignals = withContext(Dispatchers.IO) {
+            database.signalDao().getAllSignalsOnce().map { it.toDomain() }
+        }
+        val cfg = settingsStore.configFlow.first()
+        return BackupSerializer.encode(
+            BackupPayload(
+                version = 1,
+                exportedAtMs = System.currentTimeMillis(),
+                signals = allSignals,
+                adaptiveWeightsJson = AdaptiveWeightTracker.serialize(adaptiveStats),
+                shadowWins = shadowWins,
+                shadowLosses = shadowLosses,
+                shadowNetR = shadowNetR,
+                equityUsd = cfg.equityUsd,
+                baseRiskPct = cfg.baseRiskPct,
+                brokerSpreadOffsetUsd = cfg.brokerSpreadOffsetUsd,
+                minConfluenceAlerts = cfg.minConfluenceAlerts
+            )
+        )
+    }
+
+    suspend fun importBackupJson(rawJson: String): Result<Int> {
+        val payload = BackupSerializer.decode(rawJson)
+            ?: return Result.failure(IllegalArgumentException("Format file backup JSON tidak valid."))
+        withContext(Dispatchers.IO) {
+            database.signalDao().insertAllIfAbsent(payload.signals.map { SignalEntity.fromDomain(it) })
+        }
+        shadowWins = payload.shadowWins
+        shadowLosses = payload.shadowLosses
+        shadowNetR = payload.shadowNetR
+        val restoredWeights = AdaptiveWeightTracker.deserialize(payload.adaptiveWeightsJson)
+        if (restoredWeights.isNotEmpty()) {
+            adaptiveStats = restoredWeights
+        }
+        runCatching {
+            settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR)
+            settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
+        }
+        settingsStore.updateConfig { cfg ->
+            cfg.copy(
+                equityUsd = payload.equityUsd,
+                baseRiskPct = payload.baseRiskPct,
+                brokerSpreadOffsetUsd = payload.brokerSpreadOffsetUsd,
+                minConfluenceAlerts = payload.minConfluenceAlerts
+            )
+        }
+        logAudit("INFO", "Restore Backup Berhasil", "Memulihkan ${payload.signals.size} sinyal, bobot adaptif, dan pengaturan risiko.")
+        return Result.success(payload.signals.size)
     }
 
     fun testVoiceAlert(direction: com.example.core.SignalDirection) {
