@@ -1,6 +1,9 @@
 package com.example.core
 
 import androidx.compose.runtime.Immutable
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -14,7 +17,8 @@ data class BacktestRow(
     val winRatePct: Double,
     val profitFactor: Double,
     val totalNetR: Double,
-    val maxDrawdownR: Double
+    val maxDrawdownR: Double,
+    val beProtectedNetR: Double = totalNetR
 ) {
     val isHealthy: Boolean
         get() = totalTrades >= 5 && profitFactor >= 1.15 && winRatePct >= 40.0
@@ -25,16 +29,20 @@ data class BacktestReport(
     val barsTested: Int,
     val costDragPerTradeR: Double,
     val rows: List<BacktestRow>,
-    val note: String
+    val note: String,
+    val walkForwardSummary: String = "",
+    val bestHoursWib: String = "—",
+    val worstHoursWib: String = "—"
 )
 
 /**
- * Free, zero-API-key, conservative on-device historical backtester.
- * Runs over real Spot-calibrated M15/H1 bars with:
+ * Free, zero-API-key, conservative on-device walk-forward historical backtester.
+ * - Supports up to 1,400 real M15 bars (from cached 60-day Yahoo GC=F warmup vault)
  * - Zero lookahead (only slices <= i are passed into each engine)
- * - Conservative same-bar ambiguity rule (if BOTH SL and TP1 are touched in the same bar -> LOSS)
- * - Non-overlapping position simulation (one trade at a time per engine)
- * - Real spread + slippage + commission drag converted into R-multiples
+ * - Conservative same-bar tie-breaker (SL hit first when both SL & TP touch same bar)
+ * - Compares raw SL-first exit vs Dynamic +1.0R -> Breakeven protected exit
+ * - Splits Konsensus into In-Sample (60%) vs Out-of-Sample (40%) walk-forward check
+ * - Reports best & worst WIB trading hours for session discipline
  */
 object BacktestEngine {
 
@@ -56,21 +64,29 @@ object BacktestEngine {
         }
 
         val totalCostUsd = max(0.10, spreadUsd + slippageUsd + commissionPerOzUsd)
-        val startIdx = max(45, candlesM15.size - 280)
+        val startIdx = max(45, candlesM15.size - 1400)
         val endIdx = candlesM15.size - 3
+        val splitIdx = startIdx + ((endIdx - startIdx) * 60) / 100
 
         val apexStats = TradeAccumulator("APEX-Q V1")
         val stratStats = TradeAccumulator("STRAT-X V1")
         val pulseStats = TradeAccumulator("PULSE-V V1")
         val consStats = TradeAccumulator("Konsensus ≥2/3")
 
+        var isNetR = 0.0
+        var isTrades = 0
+        var oosNetR = 0.0
+        var oosTrades = 0
+        val hourPnlMap = HashMap<Int, Pair<Int, Double>>() // wibHour -> (count, sumR)
+        val wibCal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta"))
+
         var avgCostDragSum = 0.0
         var avgCostDragCount = 0
 
         for (i in startIdx until endIdx) {
-            val m15Slice = candlesM15.subList(0, i + 1)
+            val m15Slice = candlesM15.subList(max(0, i - 70), i + 1)
             val bar = candlesM15[i]
-            val h1Slice = candlesH1.filter { it.timestampMs <= bar.timestampMs }
+            val h1Slice = candlesH1.filter { it.timestampMs <= bar.timestampMs }.takeLast(60)
             val futureBars = candlesM15.subList(i + 1, min(candlesM15.size, i + 1 + maxBarsToHold))
             if (futureBars.size < 3) break
 
@@ -89,25 +105,27 @@ object BacktestEngine {
             val pulse = PulseVolEngine.evaluate(bar.timestampMs, quote, m15Slice, h1Slice)
 
             if (apex != null && apex.isActionable && i > apexStats.busyUntilIdx) {
-                val r = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, totalCostUsd, futureBars)
-                apexStats.record(r.first, i + r.second)
+                val r = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, totalCostUsd, futureBars, false)
+                val rBe = simulateTrade(apex.direction, apex.entryPrice, apex.stopLoss, apex.tp1Price, totalCostUsd, futureBars, true)
+                apexStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
             if (strat != null && strat.isActionable && i > stratStats.busyUntilIdx) {
-                val r = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, totalCostUsd, futureBars)
-                stratStats.record(r.first, i + r.second)
+                val r = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, totalCostUsd, futureBars, false)
+                val rBe = simulateTrade(strat.direction, strat.entryPrice, strat.stopLoss, strat.tp1Price, totalCostUsd, futureBars, true)
+                stratStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
             if (pulse != null && pulse.isActionable && i > pulseStats.busyUntilIdx) {
-                val r = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars)
-                pulseStats.record(r.first, i + r.second)
+                val r = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars, false)
+                val rBe = simulateTrade(pulse.direction, pulse.entryPrice, pulse.stopLoss, pulse.tp1Price, totalCostUsd, futureBars, true)
+                pulseStats.record(r.first, rBe.first, i + r.second)
                 avgCostDragSum += r.third
                 avgCostDragCount++
             }
 
-            // Test >=2 of 3 technical companion engines agreeing without opposite votes
             if (i > consStats.busyUntilIdx) {
                 val activeDirs = listOfNotNull(
                     apex?.takeIf { it.isActionable }?.direction,
@@ -129,8 +147,20 @@ object BacktestEngine {
                         else -> null
                     }
                     if (ref != null) {
-                        val r = simulateTrade(dir, ref.first, ref.second, ref.third, totalCostUsd, futureBars)
-                        consStats.record(r.first, i + r.second)
+                        val r = simulateTrade(dir, ref.first, ref.second, ref.third, totalCostUsd, futureBars, false)
+                        val rBe = simulateTrade(dir, ref.first, ref.second, ref.third, totalCostUsd, futureBars, true)
+                        consStats.record(r.first, rBe.first, i + r.second)
+                        if (i < splitIdx) {
+                            isTrades++
+                            isNetR += r.first
+                        } else {
+                            oosTrades++
+                            oosNetR += r.first
+                        }
+                        wibCal.timeInMillis = bar.timestampMs
+                        val h = wibCal.get(Calendar.HOUR_OF_DAY)
+                        val prev = hourPnlMap[h] ?: (0 to 0.0)
+                        hourPnlMap[h] = (prev.first + 1) to (prev.second + r.first)
                     }
                 }
             }
@@ -140,11 +170,34 @@ object BacktestEngine {
         val avgCostR = if (avgCostDragCount > 0) avgCostDragSum / avgCostDragCount else 0.08
         val barsTested = endIdx - startIdx
 
+        val wfSummary = String.format(
+            Locale.US,
+            "Walk-Forward Konsensus: IS %+.2fR (%dt) · OOS %+.2fR (%dt)",
+            isNetR, isTrades, oosNetR, oosTrades
+        )
+
+        val validHours = hourPnlMap.entries.filter { it.value.first >= 2 }
+        val bestHours = validHours.sortedByDescending { it.value.second }.take(3)
+            .filter { it.value.second > 0.0 }
+            .joinToString(", ") { String.format(Locale.US, "%02d:00 (%+.1fR)", it.key, it.value.second) }
+            .ifBlank { "Belum cukup sampel" }
+        val worstHours = validHours.sortedBy { it.value.second }.take(3)
+            .filter { it.value.second < 0.0 }
+            .joinToString(", ") { String.format(Locale.US, "%02d:00 (%+.1fR)", it.key, it.value.second) }
+            .ifBlank { "Belum ada jam negatif" }
+
         return BacktestReport(
             barsTested = barsTested,
             costDragPerTradeR = avgCostR,
             rows = rows,
-            note = "Uji konservatif $barsTested bar M15 (asumsi SL duluan bila TP & SL tersentuh di 1 bar, termasuk spread+slippage $${"%.2f".format(totalCostUsd)}/oz)."
+            note = String.format(
+                Locale.US,
+                "Uji konservatif %d bar M15 (SL duluan bila TP & SL di 1 bar, biaya $%.2f/oz). Kolom BE menampilkan efek geser SL ke modal saat +1.0R.",
+                barsTested, totalCostUsd
+            ),
+            walkForwardSummary = wfSummary,
+            bestHoursWib = bestHours,
+            worstHoursWib = worstHours
         )
     }
 
@@ -155,22 +208,34 @@ object BacktestEngine {
         sl: Double,
         tp1: Double,
         totalCostUsd: Double,
-        futureBars: List<Candle>
+        futureBars: List<Candle>,
+        enableBeAtOneR: Boolean
     ): Triple<Double, Int, Double> {
         val slDist = abs(entry - sl).coerceAtLeast(0.5)
         val tpDist = abs(tp1 - entry).coerceAtLeast(0.5)
         val rewardR = tpDist / slDist
         val costR = (totalCostUsd / slDist).coerceIn(0.0, 0.5)
+        var currentSl = sl
+        var movedToBe = false
 
         for (idx in futureBars.indices) {
             val b = futureBars[idx]
-            val hitSl = if (dir == ApexDirection.BUY) b.low <= sl else b.high >= sl
+            val hitSl = if (dir == ApexDirection.BUY) b.low <= currentSl else b.high >= currentSl
             val hitTp = if (dir == ApexDirection.BUY) b.high >= tp1 else b.low <= tp1
-            // Worst-case conservative tie-breaker
-            if (hitSl) return Triple(-(1.0 + costR), idx + 1, costR)
+            if (hitSl) {
+                return if (movedToBe) Triple(-costR, idx + 1, costR)
+                else Triple(-(1.0 + costR), idx + 1, costR)
+            }
             if (hitTp) return Triple(rewardR - costR, idx + 1, costR)
+            if (enableBeAtOneR && !movedToBe) {
+                val oneRPrice = if (dir == ApexDirection.BUY) entry + slDist else entry - slDist
+                val hitOneR = if (dir == ApexDirection.BUY) b.high >= oneRPrice else b.low <= oneRPrice
+                if (hitOneR) {
+                    movedToBe = true
+                    currentSl = entry
+                }
+            }
         }
-        // Mark-to-market time-stop exit at last bar close
         val lastClose = futureBars.last().close
         val rawPnl = if (dir == ApexDirection.BUY) lastClose - entry else entry - lastClose
         val exitR = (rawPnl / slDist) - costR
@@ -185,10 +250,11 @@ object BacktestEngine {
         private var sumWinR = 0.0
         private var sumLossR = 0.0
         private var equityR = 0.0
+        private var beEquityR = 0.0
         private var peakR = 0.0
         private var maxDdR = 0.0
 
-        fun record(netR: Double, closeIdx: Int) {
+        fun record(netR: Double, beNetR: Double, closeIdx: Int) {
             trades++
             busyUntilIdx = closeIdx
             if (netR > 0.0) {
@@ -199,6 +265,7 @@ object BacktestEngine {
                 sumLossR += abs(netR)
             }
             equityR += netR
+            beEquityR += beNetR
             if (equityR > peakR) peakR = equityR
             val dd = peakR - equityR
             if (dd > maxDdR) maxDdR = dd
@@ -219,7 +286,8 @@ object BacktestEngine {
                 winRatePct = wr,
                 profitFactor = pf,
                 totalNetR = equityR,
-                maxDrawdownR = maxDdR
+                maxDrawdownR = maxDdR,
+                beProtectedNetR = beEquityR
             )
         }
     }

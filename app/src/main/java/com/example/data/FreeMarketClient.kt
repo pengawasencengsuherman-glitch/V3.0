@@ -79,6 +79,12 @@ class FreeMarketClient {
         return nowMs >= until
     }
 
+    /** Clears all endpoint backoff timers immediately when device connectivity returns. */
+    fun resetBackoff() {
+        backoffUntilMap.clear()
+        failureCountMap.clear()
+    }
+
     private fun markSuccess(key: String, latencyMs: Long, isActive: Boolean) {
         failureCountMap[key] = 0
         backoffUntilMap[key] = 0L

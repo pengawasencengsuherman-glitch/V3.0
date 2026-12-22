@@ -50,7 +50,8 @@ object DualEngineConfluence {
         thirdEngine: StratStructSignal? = null,
         fourthEngine: PulseVolSignal? = null,
         fifthEngine: MacroEngineSignal? = null,
-        regime: MarketRegime = MarketRegime.TRANSITION
+        regime: MarketRegime = MarketRegime.TRANSITION,
+        adaptiveMultipliers: Map<String, Double> = emptyMap()
     ): DualEngineComparison {
         val apexDir = when {
             companion == null || !companion.isActionable -> null
@@ -77,14 +78,19 @@ object DualEngineConfluence {
             else -> null
         }
 
-        // Mixture-of-Experts weights adapted dynamically by market regime
-        val (wZf, wApex, wStrat, wPulse, wMacro) = when (regime) {
+        // Mixture-of-Experts weights adapted by market regime AND online adaptive performance feedback
+        val (baseZf, baseApex, baseStrat, basePulse, baseMacro) = when (regime) {
             MarketRegime.TRENDING -> listOf(0.24, 0.24, 0.20, 0.16, 0.16)
             MarketRegime.RANGING -> listOf(0.32, 0.14, 0.18, 0.16, 0.20)
             MarketRegime.EARLY_EXPANSION -> listOf(0.22, 0.22, 0.18, 0.24, 0.14)
             MarketRegime.CHOPPY -> listOf(0.30, 0.14, 0.16, 0.14, 0.26)
             MarketRegime.TRANSITION -> listOf(0.24, 0.20, 0.20, 0.18, 0.18)
         }
+        val wZf = baseZf * (adaptiveMultipliers["ZF"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wApex = baseApex * (adaptiveMultipliers["APEX"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wStrat = baseStrat * (adaptiveMultipliers["STRAT"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wPulse = basePulse * (adaptiveMultipliers["PULSE"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wMacro = baseMacro * (adaptiveMultipliers["MACRO"] ?: 1.0).coerceIn(0.55, 1.45)
 
         val mainText = mainSignal?.let { "${it.direction.label} (${it.playbook.code})" } ?: "HTF $mainHtfBias"
         val apexText = companion?.let {

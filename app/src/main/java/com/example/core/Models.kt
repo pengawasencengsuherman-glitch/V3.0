@@ -293,7 +293,8 @@ data class EngineConfig(
     val weeklyRealizedPnlUsd: Double = 0.0,
     val monthlyRealizedPnlUsd: Double = 0.0,
     val cooldownUntilMs: Long = 0L,
-    val consecutiveLosses: Int = 0
+    val consecutiveLosses: Int = 0,
+    val brokerSpreadOffsetUsd: Double = 0.0
 )
 
 @Immutable
@@ -328,6 +329,7 @@ data class EngineSnapshot(
     val globalSafety: GlobalSafetyCheck = GlobalSafetyCheck(true, null),
     val pullbackZone: PullbackEntryZone? = null,
     val shadowSummary: String = "Belum ada catatan shadow live.",
+    val adaptiveWeightsSummary: String = "Bobot adaptif: 1.00× netral (menunggu ≥3 shadow/mesin).",
     val confluence: DualEngineComparison = DualEngineComparison(),
     val simpleVerdict: SimpleSignalCardState = SimpleSignalCardState(),
     val basisOffsetUsd: Double = 0.0,

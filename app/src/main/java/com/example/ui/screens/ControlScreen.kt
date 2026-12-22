@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
 import com.example.core.SignalDirection
+import com.example.core.TradingSignal
 import com.example.core.ZfCoreEngine
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -82,6 +84,7 @@ import kotlin.math.abs
 fun ControlScreen(
     snapshot: EngineSnapshot,
     config: EngineConfig,
+    signals: List<TradingSignal>,
     auditLogs: List<AuditLogItem>,
     nowTickMs: Long,
     onToggleService: (Boolean) -> Unit,
@@ -92,6 +95,7 @@ fun ControlScreen(
     onTestVoiceAlert: (SignalDirection) -> Unit,
     onOpenBlueprint: () -> Unit
 ) {
+    val exportContext = LocalContext.current
     val inCooldown = config.cooldownUntilMs > nowTickMs
     val cooldownRemainMs = (config.cooldownUntilMs - nowTickMs).coerceAtLeast(0L)
 
@@ -216,6 +220,22 @@ fun ControlScreen(
                     }
                     BrokerChip("STANDARD ($0)", config.brokerPreset == "STANDARD", Modifier.weight(1f)) {
                         onUpdateConfig { it.copy(brokerPreset = "STANDARD", commissionRtPerLot = 0.0, slippageBufferUsd = 0.35) }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = String.format(Locale.US, "Koreksi Spread Ekstra Broker (aktif: +$%.2f)", config.brokerSpreadOffsetUsd),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(0.0 to "+$0.00", 0.20 to "+$0.20", 0.40 to "+$0.40", 0.60 to "+$0.60").forEach { (offset, label) ->
+                        val selected = abs(config.brokerSpreadOffsetUsd - offset) < 0.01
+                        BrokerChip(label, selected, Modifier.weight(1f)) {
+                            onUpdateConfig { it.copy(brokerSpreadOffsetUsd = offset) }
+                        }
                     }
                 }
 
@@ -378,7 +398,32 @@ fun ControlScreen(
             }
         }
 
-        // 6. Immutable Audit Log
+        // 6. Export CSV (Zero Storage Permission) & Immutable Audit Log
+        item {
+            OutlinedButton(
+                onClick = {
+                    val csv = buildCsvExport(signals, auditLogs)
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V3.8 - Export Sinyal & Audit Log")
+                        putExtra(Intent.EXTRA_TEXT, csv)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching {
+                        exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V3.8"))
+                    }
+                },
+                border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("export_csv_button")
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, tint = IceCyan, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("1-Tap Ekspor CSV (Sinyal & Audit Log)", color = IceCyan, fontWeight = FontWeight.SemiBold)
+            }
+        }
         item {
             SectionHeader(title = "Audit Log Sistem (Room Vault)", badge = "${auditLogs.size}")
         }
@@ -601,4 +646,47 @@ private fun BatteryOptimizationRow() {
             )
         }
     }
+}
+
+private fun csvEscape(raw: String): String {
+    val clean = raw.replace("\r", " ").replace("\n", " ")
+    return if (clean.contains(',') || clean.contains('"')) {
+        "\"${clean.replace("\"", "\"\"")}\""
+    } else clean
+}
+
+private fun buildCsvExport(signals: List<TradingSignal>, auditLogs: List<AuditLogItem>): String {
+    val sb = StringBuilder()
+    sb.appendLine("SECTION,TIMESTAMP_WIB,KEY_OR_LEVEL,PLAYBOOK_OR_TITLE,DIRECTION,ENTRY,SL,TP1,TP2,NET_RR,STATUS,REALIZED_R_OR_DETAIL")
+    signals.forEach { s ->
+        sb.appendLine(
+            listOf(
+                "SIGNAL",
+                csvEscape(MarketSessionClock.formatWibShortDateTime(s.timestampMs)),
+                csvEscape(s.idempotencyKey),
+                csvEscape(s.playbook.code),
+                s.direction.label,
+                String.format(Locale.US, "%.2f", s.entryPrice),
+                String.format(Locale.US, "%.2f", s.stopLoss),
+                String.format(Locale.US, "%.2f", s.tp1Price),
+                String.format(Locale.US, "%.2f", s.tp2Price),
+                String.format(Locale.US, "%.2f", s.netRr),
+                s.status.name,
+                s.realizedR?.let { String.format(Locale.US, "%.2f", it) } ?: ""
+            ).joinToString(",")
+        )
+    }
+    auditLogs.take(120).forEach { log ->
+        sb.appendLine(
+            listOf(
+                "AUDIT",
+                csvEscape(MarketSessionClock.formatWibShortDateTime(log.timestampMs)),
+                csvEscape(log.level),
+                csvEscape(log.title),
+                "", "", "", "", "", "", "",
+                csvEscape(log.detail)
+            ).joinToString(",")
+        )
+    }
+    return sb.toString()
 }

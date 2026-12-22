@@ -371,7 +371,7 @@ fun CalculatorScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Uji langsung APEX-Q, STRAT-X, PULSE-V & Konsensus ≥2/3 pada candle M15 terkalibrasi tanpa lookahead (asumsi konservatif SL dulu + biaya real).",
+                    text = "Uji walk-forward hingga 1.400 bar M15 terkalibrasi tanpa lookahead (asumsi konservatif SL dulu, +1.0R BE, biaya real + offset spread broker).",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSecondary
                 )
@@ -395,7 +395,24 @@ fun CalculatorScreen(
                 }
 
                 if (backtestReport != null && backtestReport.rows.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (backtestReport.walkForwardSummary.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(GoldContainer)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = backtestReport.walkForwardSummary,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = ChampagneGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         backtestReport.rows.forEach { row ->
                             val rowColor = when {
@@ -416,26 +433,46 @@ fun CalculatorScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(row.engineName, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = "${row.totalTrades} trade (${row.wins}W/${row.losses}L) · DD ${"%.1f".format(row.maxDrawdownR)}R",
+                                        text = String.format(Locale.US, "%d trade (%dW/%dL) · DD %.1fR", row.totalTrades, row.wins, row.losses, row.maxDrawdownR),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                                         color = InkTertiary
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "${"%.0f".format(row.winRatePct)}% · PF ${"%.2f".format(row.profitFactor)}",
+                                        text = String.format(Locale.US, "%.0f%% · PF %.2f", row.winRatePct, row.profitFactor),
                                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFont),
                                         color = rowColor,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Net ${"%+.2f".format(row.totalNetR)}R",
+                                        text = String.format(Locale.US, "Net %+.2fR · BE %+.2fR", row.totalNetR, row.beProtectedNetR),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                                         color = rowColor
                                     )
                                 }
                             }
                         }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ElevatedGraphite)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Jam Terbaik (WIB): ${backtestReport.bestHoursWib}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                            color = EmeraldBuy
+                        )
+                        Text(
+                            text = "Jam Hindari (WIB): ${backtestReport.worstHoursWib}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                            color = AmberGate
+                        )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(backtestReport.note, style = MaterialTheme.typography.labelSmall, color = InkTertiary)

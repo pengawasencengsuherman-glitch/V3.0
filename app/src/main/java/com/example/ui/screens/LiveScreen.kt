@@ -1043,6 +1043,12 @@ private fun DualEngineConfluenceCard(
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                 color = IceCyan
             )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = snapshot.adaptiveWeightsSummary,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                color = BullionGold
+            )
         }
     }
 }

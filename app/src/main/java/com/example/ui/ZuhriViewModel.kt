@@ -241,12 +241,16 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
             val snap = snapshot.value
             val cfg = config.value
             val report = withContext(Dispatchers.Default) {
-                val calM15 = BasisCalibrator.alignToSpot(snap.candlesM15, snap.quote).candles
+                val sourceM15 = if (app.repository.warmupM15Cache.size > snap.candlesM15.size) {
+                    app.repository.warmupM15Cache
+                } else snap.candlesM15
+                val calM15 = BasisCalibrator.alignToSpot(sourceM15, snap.quote).candles
                 val calH1 = BasisCalibrator.alignToSpot(snap.candlesH1, snap.quote).candles
+                val effectiveSpread = (snap.quote?.spreadPrice ?: 0.25) + cfg.brokerSpreadOffsetUsd.coerceAtLeast(0.0)
                 BacktestEngine.run(
                     candlesM15 = calM15,
                     candlesH1 = calH1,
-                    spreadUsd = snap.quote?.spreadPrice ?: 0.25,
+                    spreadUsd = effectiveSpread,
                     slippageUsd = cfg.slippageBufferUsd,
                     commissionPerOzUsd = cfg.commissionRtPerLot / cfg.contractSizeOz.coerceAtLeast(1.0)
                 )

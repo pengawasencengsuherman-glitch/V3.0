@@ -91,18 +91,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3.7 — Audit Maksimal APK
+          name: Zuhri XAU V3.8 — Pro Quant & Stabil APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.7, build 7) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **5 Mesin Ortogonal (Gratis, Tanpa API Key)**: **ZF-Core V3.0** + **APEX-Q V1** + **STRAT-X V1** + **PULSE-V V1** + **MACRO-X V1** (DXY, US10Y, Silver SI=F, SMT, likuiditas — nol indikator candle emas)
-            - **Perbaikan Audit Mendalam v3.7**:
-              - Anti-spam notifikasi: bucket idempotensi M15 pada `MACRO-X` & `PULSE-V` + jeda 10 menit per arah + debounce auto-cooldown
-              - WakeLock auto-renew tiap 4 jam (tidak mati lagi setelah 6 jam layar off semalaman!)
-              - Backoff Yahoo per-simbol (1 error `^TNX` tidak lagi mematikan DXY & Silver) + guard data makro usang (>20 mnt)
-              - Guard lonjakan live intra-bar (`>1.8× ATR` dari close M15) + fallback volume nol agar `sRaw` tidak runtuh
-              - Milestone TP1/SL realistis (pakai **Bid** untuk BUY & **Ask** untuk SELL) + SMT dihitung dari candle M15 tertutup
-              - **Shadow Live** tersimpan permanen (DataStore) agar tetap utuh walau servis restart / HP reboot
-            - **Backtest Historis Real**: Uji konservatif (SL-first, nol lookahead, biaya spread/komisi/slippage) langsung di tab Kalkulator
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.8, build 8) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **5 Mesin Ortogonal + Bobot Adaptif Online**: **ZF-Core V3.0**, **APEX-Q V1**, **STRAT-X V1**, **PULSE-V V1**, dan **MACRO-X V1** kini otomatis menyesuaikan bobot `[0.55× – 1.45×]` dari hasil Shadow Live (tersimpan permanen di DataStore).
+            - **Backtest Walk-Forward 60 Hari (1.400 Bar M15)**: Memanfaatkan cache historis warmup tanpa request tambahan — menampilkan uji **In-Sample 60% vs Out-of-Sample 40%**, perbandingan **Net R vs BE+1R**, dan **Jam Terbaik / Hindari (WIB)**.
+            - **Milestone & Shadow Trailing +1.0R → Geser SL ke BE**: Peringatan push/suara dan pengaman Shadow otomatis berbasis harga realistis **Bid (BUY) / Ask (SELL)**.
+            - **Koreksi Spread Ekstra Broker (`+$0.00` s/d `+$0.60`)**: Menyesuaikan filter gate, Net RR, Shadow, dan Backtest agar cocok dengan spread akun broker Anda.
+            - **Stabilitas Android Maksimal**: `NetworkCallback` otomatis mereset backoff dan menyegarkan feed seketika saat internet/Wi-Fi tersambung kembali + **1-Tap Ekspor CSV** Sinyal & Audit Log (tanpa izin penyimpanan).
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

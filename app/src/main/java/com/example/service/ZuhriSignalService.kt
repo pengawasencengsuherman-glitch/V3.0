@@ -6,6 +6,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -54,8 +58,40 @@ class ZuhriSignalService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wakeRenewJob: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var userStopped = false
+
+    private fun registerNetworkCallback() {
+        if (networkCallback != null) return
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (!userStopped) {
+                        (application as ZuhriApp).repository.onNetworkReconnected()
+                    }
+                }
+            }
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        } catch (_: Exception) {
+            // Never crash on restricted OEM connectivity managers
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.unregisterNetworkCallback(cb)
+        } catch (_: Exception) {
+        }
+    }
 
     private fun acquireWakeLock() {
         try {
@@ -118,6 +154,7 @@ class ZuhriSignalService : Service() {
         val app = application as ZuhriApp
         if (intent?.action == ACTION_STOP) {
             userStopped = true
+            unregisterNetworkCallback()
             releaseWakeLock()
             app.repository.stopEngineLoop()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -139,6 +176,7 @@ class ZuhriSignalService : Service() {
 
         acquireWakeLock()
         startWakeLockRenewalLoop()
+        registerNetworkCallback()
         app.repository.startEngineLoop()
         return START_STICKY
     }
@@ -166,6 +204,7 @@ class ZuhriSignalService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkCallback()
         releaseWakeLock()
         super.onDestroy()
     }

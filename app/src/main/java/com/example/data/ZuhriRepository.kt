@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.core.AdaptiveWeightTracker
 import com.example.core.ApexQuantEngine
 import com.example.core.AuditLogItem
 import com.example.core.BasisCalibrator
@@ -8,6 +9,7 @@ import com.example.core.ChartTimeframe
 import com.example.core.DualEngineConfluence
 import com.example.core.EconomicEvent
 import com.example.core.EngineConfig
+import com.example.core.EnginePerfStat
 import com.example.core.EngineSnapshot
 import com.example.core.FeedSource
 import com.example.core.IndicatorSnapshot
@@ -96,18 +98,33 @@ class ZuhriRepository(
     private var lastAutoCooldownTriggerMs: Long = 0L
     private var lastMilestoneTp1Key: String? = null
     private var lastMilestoneSlKey: String? = null
+    private var lastMilestoneBeKey: String? = null
     private var lastStatusNotifMs: Long = 0L
     private var lastStatusStateKey: String = ""
     private val rollingSpreadSamples = ArrayDeque<Double>()
     private val rangingZDriftSamples = ArrayDeque<Double>()
     private var currentConfig: EngineConfig = EngineConfig()
 
-    // Lightweight live Bid/Ask shadow paper-tracker for confluence accuracy transparency (persisted in DataStore)
-    private data class ShadowPosition(val key: String, val dir: SignalDirection, val entry: Double, val sl: Double, val tp1: Double)
+    // Cached 60-day M15 GC=F history for deep walk-forward backtests (zero extra network calls)
+    @Volatile
+    var warmupM15Cache: List<Candle> = emptyList()
+        private set
+
+    // Lightweight live Bid/Ask shadow paper-tracker + online adaptive engine weights (persisted in DataStore)
+    private data class ShadowPosition(
+        val key: String,
+        val dir: SignalDirection,
+        val entry: Double,
+        val sl: Double,
+        val tp1: Double,
+        val engines: Set<String> = emptySet(),
+        val movedToBe: Boolean = false
+    )
     private var activeShadow: ShadowPosition? = null
     private var shadowWins = 0
     private var shadowLosses = 0
     private var shadowNetR = 0.0
+    private var adaptiveStats: Map<String, EnginePerfStat> = AdaptiveWeightTracker.emptyMap()
 
     private var lastOhlcvSyncMs = 0L
     private var lastMacroSyncMs = 0L
@@ -125,6 +142,11 @@ class ZuhriRepository(
             shadowWins = w
             shadowLosses = l
             shadowNetR = r
+            val weightsJson = runCatching { settingsStore.loadAdaptiveWeightsJson() }.getOrNull()
+            val loadedWeights = AdaptiveWeightTracker.deserialize(weightsJson)
+            if (loadedWeights.isNotEmpty()) {
+                adaptiveStats = loadedWeights
+            }
         }
     }
 
@@ -193,6 +215,13 @@ class ZuhriRepository(
         slowSyncJob = null
     }
 
+    fun onNetworkReconnected() {
+        marketClient.resetBackoff()
+        scope.launch {
+            refreshAllNow()
+        }
+    }
+
     suspend fun refreshAllNow() {
         _snapshot.update { it.copy(isSyncing = true, lastError = null) }
         try {
@@ -238,6 +267,9 @@ class ZuhriRepository(
         try {
             val history = marketClient.fetchWarmupHistory()
             if (history.size < 40) return
+            if (history.size >= 100) {
+                warmupM15Cache = history
+            }
 
             val vwapSeries = Indicators.sessionVwapSeries(history)
             val entities = ArrayList<SessionSnapshotEntity>(history.size)
@@ -579,9 +611,20 @@ class ZuhriRepository(
             ((nowMs - quote.receivedAtMs).coerceAtLeast(0L)) / 1000.0
         } else 99.0
 
+        val effectiveSpread = (quote?.spreadPrice ?: 0.0) + config.brokerSpreadOffsetUsd.coerceAtLeast(0.0)
+        val effectiveQuote = quote?.let { q ->
+            if (config.brokerSpreadOffsetUsd > 0.0) {
+                q.copy(
+                    bid = q.mid - effectiveSpread / 2.0,
+                    ask = q.mid + effectiveSpread / 2.0,
+                    spreadPrice = effectiveSpread
+                )
+            } else q
+        }
+
         val isWarmup = sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS
         val gate = ZfCoreEngine.evaluateExecutionGate(
-            spreadPrice = quote?.spreadPrice ?: 0.0,
+            spreadPrice = effectiveSpread,
             atrM5 = atrM5,
             medianSpreadSameHour = medSpread,
             session = session,
@@ -627,10 +670,10 @@ class ZuhriRepository(
         } else curr.macro.smtDivergence
         val freshMacro = curr.macro.copy(smtDivergence = freshSmt)
 
-        if (systemState == SystemState.ACTIVE && quote != null && activeSig == null) {
+        if (systemState == SystemState.ACTIVE && effectiveQuote != null && activeSig == null) {
             val zfEval = ZfCoreEngine.evaluatePlaybooksWithReason(
                 nowMs = nowMs,
-                quote = quote,
+                quote = effectiveQuote,
                 candlesM15 = evalM15,
                 indicators = indicators,
                 stress = stress,
@@ -698,13 +741,14 @@ class ZuhriRepository(
         val globalSafety = MarketGuards.evaluateGlobalAlertSafety(
             session = session,
             minutesToHighImpactNews = minsToNews,
-            spreadPrice = quote?.spreadPrice ?: 0.0,
+            spreadPrice = effectiveSpread,
             atrM5 = atrM5,
             systemState = systemState,
             stressTier = stress.tier
         )
 
-        // Compare all 5 orthogonal engines with Regime-Weighted Mixture-of-Experts scoring
+        // Compare all 5 orthogonal engines with Regime-Weighted + Online Adaptive Mixture-of-Experts scoring
+        val adaptiveMultipliers = AdaptiveWeightTracker.multipliers(adaptiveStats)
         val confluence = DualEngineConfluence.compare(
             mainSignal = activeSig,
             mainHtfBias = indicators.htfBias,
@@ -712,7 +756,8 @@ class ZuhriRepository(
             thirdEngine = stratSignal,
             fourthEngine = pulseSignal,
             fifthEngine = macroSignal,
-            regime = activeRegime
+            regime = activeRegime,
+            adaptiveMultipliers = adaptiveMultipliers
         )
 
         // Compute 2-stage institutional pullback zone whenever an actionable setup exists
@@ -763,45 +808,77 @@ class ZuhriRepository(
                 notifier.speakConfluence(activeSig, confluence)
             }
             // Open real Bid/Ask shadow tracking position when none is open
-            if (activeShadow == null && quote != null && refDir != null && refSl != null && refTp1 != null) {
-                val realisticEntry = if (refDir == SignalDirection.BUY) quote.ask else quote.bid
-                activeShadow = ShadowPosition(pairKey, refDir, realisticEntry, refSl, refTp1)
+            if (activeShadow == null && effectiveQuote != null && refDir != null && refSl != null && refTp1 != null) {
+                val realisticEntry = if (refDir == SignalDirection.BUY) effectiveQuote.ask else effectiveQuote.bid
+                val participants = buildSet {
+                    if (activeSig != null && activeSig.direction == refDir) add("ZF")
+                    if (apexSignal?.isActionable == true && apexSignal.direction.name == refDir.name) add("APEX")
+                    if (stratSignal?.isActionable == true && stratSignal.direction.name == refDir.name) add("STRAT")
+                    if (pulseSignal?.isActionable == true && pulseSignal.direction.name == refDir.name) add("PULSE")
+                    if (macroSignal?.isActionable == true && macroSignal.direction.name == refDir.name) add("MACRO")
+                }
+                activeShadow = ShadowPosition(pairKey, refDir, realisticEntry, refSl, refTp1, engines = participants)
             }
         }
 
-        // Evaluate open Bid/Ask shadow paper trade against real live quote
+        // Evaluate open Bid/Ask shadow paper trade against real live quote (with dynamic +1.0R -> BE trailing)
         val openShadow = activeShadow
-        if (openShadow != null && quote != null) {
+        if (openShadow != null && effectiveQuote != null) {
             val slDist = abs(openShadow.entry - openShadow.sl).coerceAtLeast(0.5)
             val tpDist = abs(openShadow.tp1 - openShadow.entry).coerceAtLeast(0.5)
-            val exitPrice = if (openShadow.dir == SignalDirection.BUY) quote.bid else quote.ask
-            val hitSl = if (openShadow.dir == SignalDirection.BUY) exitPrice <= openShadow.sl else exitPrice >= openShadow.sl
+            val exitPrice = if (openShadow.dir == SignalDirection.BUY) effectiveQuote.bid else effectiveQuote.ask
+            val currentSl = if (openShadow.movedToBe) openShadow.entry else openShadow.sl
+            val hitSl = if (openShadow.dir == SignalDirection.BUY) exitPrice <= currentSl else exitPrice >= currentSl
             val hitTp = if (openShadow.dir == SignalDirection.BUY) exitPrice >= openShadow.tp1 else exitPrice <= openShadow.tp1
             if (hitSl) {
-                shadowLosses++
-                shadowNetR -= 1.0
+                val realizedR = if (openShadow.movedToBe) 0.0 else -1.0
+                if (!openShadow.movedToBe) {
+                    shadowLosses++
+                    shadowNetR -= 1.0
+                }
+                adaptiveStats = AdaptiveWeightTracker.recordOutcome(adaptiveStats, openShadow.engines, realizedR)
                 activeShadow = null
-                runCatching { settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR) }
-                logAudit("INFO", "Shadow SL (-1.00R)", "Total: ${shadowWins}W/${shadowLosses}L (${"%+.2f".format(shadowNetR)}R)")
+                runCatching {
+                    settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR)
+                    settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
+                }
+                val label = if (openShadow.movedToBe) "Shadow BE (0.00R)" else "Shadow SL (-1.00R)"
+                logAudit("INFO", label, "Total: ${shadowWins}W/${shadowLosses}L (${String.format(java.util.Locale.US, "%+.2f", shadowNetR)}R)")
             } else if (hitTp) {
                 val r = tpDist / slDist
                 shadowWins++
                 shadowNetR += r
+                adaptiveStats = AdaptiveWeightTracker.recordOutcome(adaptiveStats, openShadow.engines, r)
                 activeShadow = null
-                runCatching { settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR) }
-                logAudit("SIGNAL", "Shadow TP1 (+${"%.2f".format(r)}R)", "Total: ${shadowWins}W/${shadowLosses}L (${"%+.2f".format(shadowNetR)}R)")
+                runCatching {
+                    settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR)
+                    settingsStore.saveAdaptiveWeightsJson(AdaptiveWeightTracker.serialize(adaptiveStats))
+                }
+                logAudit("SIGNAL", "Shadow TP1 (+${String.format(java.util.Locale.US, "%.2f", r)}R)", "Total: ${shadowWins}W/${shadowLosses}L (${String.format(java.util.Locale.US, "%+.2f", shadowNetR)}R)")
+            } else if (!openShadow.movedToBe) {
+                val oneRPrice = if (openShadow.dir == SignalDirection.BUY) openShadow.entry + slDist else openShadow.entry - slDist
+                val hitOneR = if (openShadow.dir == SignalDirection.BUY) exitPrice >= oneRPrice else exitPrice <= oneRPrice
+                if (hitOneR) {
+                    activeShadow = openShadow.copy(sl = openShadow.entry, movedToBe = true)
+                    logAudit("INFO", "Shadow +1.0R -> Geser SL ke BE", String.format(java.util.Locale.US, "%s @ %.2f diamankan di titik modal.", openShadow.dir.label, openShadow.entry))
+                }
             }
         }
 
         val shadowTotal = shadowWins + shadowLosses
         val shadowSummary = when {
-            shadowTotal == 0 && activeShadow != null -> "Aktif: ${activeShadow!!.dir.label} @ ${String.format(java.util.Locale.US, "%.2f", activeShadow!!.entry)}"
+            shadowTotal == 0 && activeShadow != null -> {
+                val beTag = if (activeShadow!!.movedToBe) " [BE]" else ""
+                "Aktif: ${activeShadow!!.dir.label}$beTag @ ${String.format(java.util.Locale.US, "%.2f", activeShadow!!.entry)}"
+            }
             shadowTotal == 0 -> "Belum ada hasil shadow live (menunggu sinyal searah aman)."
             else -> {
                 val wr = (shadowWins.toDouble() / shadowTotal) * 100.0
-                String.format(java.util.Locale.US, "%dW/%dL (%.0f%% · %+.2fR)", shadowWins, shadowLosses, wr, shadowNetR)
+                val activeTag = if (activeShadow?.movedToBe == true) " · Aktif [BE]" else ""
+                String.format(java.util.Locale.US, "%dW/%dL (%.0f%% · %+.2fR)%s", shadowWins, shadowLosses, wr, shadowNetR, activeTag)
             }
         }
+        val adaptiveWeightsSummary = AdaptiveWeightTracker.formatSummary(adaptiveStats)
 
         val updatedPre = curr.copy(
             macro = freshMacro,
@@ -822,6 +899,7 @@ class ZuhriRepository(
             globalSafety = globalSafety,
             pullbackZone = pullbackZone,
             shadowSummary = shadowSummary,
+            adaptiveWeightsSummary = adaptiveWeightsSummary,
             confluence = confluence,
             basisOffsetUsd = calM15.offsetUsd,
             zfDiagnosticNote = zfDiagnosticNote,
@@ -837,10 +915,13 @@ class ZuhriRepository(
         val updated = updatedPre.copy(simpleVerdict = BasisCalibrator.buildSimpleVerdict(updatedPre))
         _snapshot.value = updated
 
-        // Real-time TP1 / SL Hit alert using realistic Bid for BUY and Ask for SELL (zero false mid-price alerts!)
-        if (activeSig != null && quote != null) {
+        // Real-time +1.0R BE / TP1 / SL Hit alert using realistic Bid for BUY and Ask for SELL (zero false mid-price alerts!)
+        if (activeSig != null && effectiveQuote != null) {
             val isBuy = activeSig.direction == com.example.core.SignalDirection.BUY
-            val exitPrice = if (isBuy) quote.bid else quote.ask
+            val exitPrice = if (isBuy) effectiveQuote.bid else effectiveQuote.ask
+            val slDist = abs(activeSig.entryPrice - activeSig.stopLoss)
+            val oneRPrice = if (isBuy) activeSig.entryPrice + slDist else activeSig.entryPrice - slDist
+            val hitOneR = slDist >= 0.5 && if (isBuy) exitPrice >= oneRPrice else exitPrice <= oneRPrice
             val hitTp1 = if (isBuy) exitPrice >= activeSig.tp1Price else exitPrice <= activeSig.tp1Price
             val hitSl = if (isBuy) exitPrice <= activeSig.stopLoss else exitPrice >= activeSig.stopLoss
             if (hitTp1 && activeSig.idempotencyKey != lastMilestoneTp1Key) {
@@ -856,13 +937,24 @@ class ZuhriRepository(
                 }
             } else if (hitSl && activeSig.idempotencyKey != lastMilestoneSlKey) {
                 lastMilestoneSlKey = activeSig.idempotencyKey
-                val msg = "Harga ${"%.2f".format(quote.mid)} menyentuh area SL ${"%.2f".format(activeSig.stopLoss)}."
+                val msg = String.format(java.util.Locale.US, "Harga exit %.2f menyentuh area SL %.2f.", exitPrice, activeSig.stopLoss)
                 logAudit("GATE", "Area SL Tersentuh · ${activeSig.direction.label}", msg)
                 if (config.notifyOnSignal) notifier.notifyTradeMilestone("Area Stop Loss Tersentuh", msg)
                 if (config.voiceAlertOnConfluence) {
                     notifier.speakTradeMilestone(
                         "Peringatan. Harga menyentuh area stop loss.",
                         "Warning. Price touched stop loss zone."
+                    )
+                }
+            } else if (hitOneR && activeSig.idempotencyKey != lastMilestoneBeKey && activeSig.idempotencyKey != lastMilestoneTp1Key) {
+                lastMilestoneBeKey = activeSig.idempotencyKey
+                val msg = String.format(java.util.Locale.US, "Profit +1.0R tercapai (exit %.2f). Disarankan geser SL ke BE %.2f.", exitPrice, activeSig.entryPrice)
+                logAudit("SIGNAL", "+1.0R · Geser SL ke BE · ${activeSig.direction.label}", msg)
+                if (config.notifyOnSignal) notifier.notifyTradeMilestone("+1.0R Tercapai · Geser SL ke BE", msg)
+                if (config.voiceAlertOnConfluence) {
+                    notifier.speakTradeMilestone(
+                        "Profit satu R tercapai. Segera geser stop loss ke titik modal.",
+                        "One R profit reached. Move stop loss to breakeven."
                     )
                 }
             }
