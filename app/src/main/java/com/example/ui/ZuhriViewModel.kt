@@ -11,6 +11,7 @@ import com.example.core.EngineSnapshot
 import com.example.core.LotCalculationResult
 import com.example.core.MonteCarloResult
 import com.example.core.ResonanceMismatchResult
+import com.example.core.SignalDirection
 import com.example.core.SignalStatus
 import com.example.core.TradingSignal
 import com.example.core.ZfCoreEngine
@@ -168,6 +169,10 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.saveConfig(transform)
         }
+    }
+
+    fun testVoiceAlert(direction: SignalDirection) {
+        repo.testVoiceAlert(direction)
     }
 
     fun computeLotPreview(

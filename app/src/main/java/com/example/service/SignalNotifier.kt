@@ -16,6 +16,7 @@ import com.example.R
 import com.example.core.ApexQuantSignal
 import com.example.core.DualEngineComparison
 import com.example.core.EngineSnapshot
+import com.example.core.SignalDirection
 import com.example.core.TradingSignal
 import java.util.Locale
 
@@ -31,6 +32,8 @@ class SignalNotifier(private val context: Context) {
 
     private val manager: NotificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private val voiceSpeaker = VoiceAlertSpeaker(context)
 
     init {
         createChannels()
@@ -141,19 +144,26 @@ class SignalNotifier(private val context: Context) {
 
     fun notifyDualConfluence(
         mainSignal: TradingSignal,
-        companion: ApexQuantSignal,
+        companion: ApexQuantSignal?,
+        thirdEngine: com.example.core.StratStructSignal?,
         comparison: DualEngineComparison
     ) {
         if (!canPostNotifications()) return
         val dir = comparison.direction?.label ?: mainSignal.direction.label
-        val title = "KONFLUENSI GANDA SEARAH $dir · XAUUSD"
+        val title = if (comparison.isTripleConfluence) {
+            "SUPER KUAT 3/3 SEARAH $dir · XAUUSD"
+        } else {
+            "KONFLUENSI ${comparison.agreementCount}/${comparison.totalEngines} SEARAH $dir · XAUUSD"
+        }
+        val parts = buildList {
+            add("ZF-Core ${mainSignal.direction.label} (${mainSignal.playbook.code})")
+            companion?.takeIf { it.isActionable }?.let { add("APEX-Q ${it.convictionPct}%") }
+            thirdEngine?.takeIf { it.isActionable }?.let { add("STRAT-X ${it.convictionPct}%") }
+        }.joinToString(" + ")
         val body = String.format(
             Locale.US,
-            "ZF-Core %s (PB %s) + APEX-Q %s (%d%%) | Entry %.2f · SL %.2f · TP1 %.2f",
-            mainSignal.direction.label,
-            mainSignal.playbook.code,
-            companion.direction.label,
-            companion.convictionPct,
+            "%s | Entry %.2f · SL %.2f · TP1 %.2f",
+            parts,
             mainSignal.entryPrice,
             mainSignal.stopLoss,
             mainSignal.tp1Price
@@ -165,7 +175,7 @@ class SignalNotifier(private val context: Context) {
             .setContentText(body)
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "$body\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R | RR APEX: ${"%.2f".format(companion.netRr)}R"
+                    "$body\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R"
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -188,5 +198,22 @@ class SignalNotifier(private val context: Context) {
             .setContentIntent(launchPendingIntent())
             .build()
         manager.notify(++signalNotifCounter, notif)
+    }
+
+    fun speakConfluence(
+        mainSignal: TradingSignal,
+        comparison: DualEngineComparison
+    ) {
+        val dir = comparison.direction ?: mainSignal.direction
+        voiceSpeaker.speakConfluence(
+            direction = dir,
+            playbookCode = mainSignal.playbook.code,
+            agreementCount = comparison.agreementCount,
+            totalEngines = comparison.totalEngines
+        )
+    }
+
+    fun testVoiceAlert(direction: SignalDirection) {
+        voiceSpeaker.speakTest(direction)
     }
 }

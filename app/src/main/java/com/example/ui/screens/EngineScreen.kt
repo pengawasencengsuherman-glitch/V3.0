@@ -292,6 +292,75 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
+        // 3c. Third Independent Companion Engine (STRAT-X V1 — Market Structure & Oscillator)
+        item {
+            val strat = snapshot.stratSignal
+            TerminalCard(
+                borderColor = when (strat?.direction) {
+                    com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping STRAT-X V1 (Struktur)",
+                    badge = strat?.let { "${it.direction.label} ${it.convictionPct}%" } ?: "MEMUAT",
+                    badgeColor = when (strat?.direction) {
+                        com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> BullionGold
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Murni terpisah dari ZF-Core V3 & APEX-Q V1: tanpa VWAP/S_raw/ADX/ER maupun Supertrend/HMA/LinReg/Donchian/CLV.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (strat != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        strat.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "NETRAL"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        MetricCell("ENTRY", String.format(Locale.US, "%.2f", strat.entryPrice), Modifier.weight(1f), InkPrimary)
+                        MetricCell("SL (1.6 ATR)", String.format(Locale.US, "%.2f", strat.stopLoss), Modifier.weight(1f), CrimsonSell)
+                        MetricCell("TP1 (1.75R)", String.format(Locale.US, "%.2f", strat.tp1Price), Modifier.weight(1f), EmeraldBuy)
+                    }
+                }
+            }
+        }
+
         // 4. Execution Realism Gate Checklist (7 gates)
         item {
             TerminalCard {

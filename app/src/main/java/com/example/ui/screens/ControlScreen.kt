@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import com.example.core.AuditLogItem
 import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
+import com.example.core.SignalDirection
 import com.example.core.ZfCoreEngine
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -80,6 +82,7 @@ fun ControlScreen(
     onTriggerCooldown: (Int) -> Unit,
     onUnlockCooldown: () -> Unit,
     onResetDrawdown: (String) -> Unit,
+    onTestVoiceAlert: (SignalDirection) -> Unit,
     onOpenBlueprint: () -> Unit
 ) {
     val inCooldown = config.cooldownUntilMs > nowTickMs
@@ -128,12 +131,47 @@ fun ControlScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
-                    title = "Notifikasi Khusus Konfluensi Ganda",
-                    subtitle = "Pola getar khusus saat mesin utama ZF-Core V3 & pendamping APEX-Q V1 searah.",
+                    title = "Notifikasi Khusus Konfluensi 2/3 & 3/3",
+                    subtitle = "Pola getar khusus saat ZF-Core V3 searah dengan APEX-Q V1 dan/atau STRAT-X V1.",
                     checked = config.notifyOnConfluence,
                     testTag = "confluence_notif_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnConfluence = enabled) } }
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingToggleRow(
+                    title = "Suara Sinyal Searah (BUY / SELL)",
+                    subtitle = "Pengumuman suara otomatis saat 2/3 atau 3/3 mesin valid searah (offline, tanpa API key).",
+                    checked = config.voiceAlertOnConfluence,
+                    testTag = "voice_alert_toggle_switch",
+                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(voiceAlertOnConfluence = enabled) } }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onTestVoiceAlert(SignalDirection.BUY) },
+                        border = BorderStroke(1.dp, EmeraldBuy.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("test_voice_buy_button")
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = EmeraldBuy, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tes Suara BUY", color = EmeraldBuy, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { onTestVoiceAlert(SignalDirection.SELL) },
+                        border = BorderStroke(1.dp, CrimsonSell.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("test_voice_sell_button")
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = CrimsonSell, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tes Suara SELL", color = CrimsonSell, maxLines = 1)
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text("Interval Polling Quote (Detik)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)

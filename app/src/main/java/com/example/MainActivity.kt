@@ -445,6 +445,7 @@ private fun TabContentArea(
             onTriggerCooldown = viewModel::triggerManualCooldown,
             onUnlockCooldown = viewModel::unlockCooldown,
             onResetDrawdown = viewModel::resetDrawdown,
+            onTestVoiceAlert = viewModel::testVoiceAlert,
             onOpenBlueprint = { viewModel.setBlueprintSheetVisible(true) }
         )
     }

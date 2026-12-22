@@ -18,6 +18,7 @@ import com.example.core.MarketRegime
 import com.example.core.MarketSession
 import com.example.core.MarketSessionClock
 import com.example.core.SignalStatus
+import com.example.core.StratStructEngine
 import com.example.core.StressTier
 import com.example.core.SystemState
 import com.example.core.TradingSignal
@@ -549,7 +550,7 @@ class ZuhriRepository(
             }
         }
 
-        // Independent Companion Engine (APEX-Q V1) — evaluates closed Spot-calibrated bars independently
+        // Independent Companion Engine 1 (APEX-Q V1) — evaluates closed Spot-calibrated bars independently
         val apexSignal = ApexQuantEngine.evaluate(
             nowMs = nowMs,
             quote = quote,
@@ -557,24 +558,36 @@ class ZuhriRepository(
             candlesH1 = alignedH1
         )
 
-        // Compare Main (ZF-Core V3.0) vs Companion (APEX-Q V1)
+        // Independent Companion Engine 2 (STRAT-X V1) — pure structure & oscillator, zero overlap with ZF & APEX
+        val stratSignal = StratStructEngine.evaluate(
+            nowMs = nowMs,
+            quote = quote,
+            candlesM15 = evalM15,
+            candlesH1 = alignedH1
+        )
+
+        // Compare all 3 independent engines (ZF-Core V3.0 vs APEX-Q V1 vs STRAT-X V1)
         val confluence = DualEngineConfluence.compare(
             mainSignal = activeSig,
             mainHtfBias = indicators.htfBias,
-            companion = apexSignal
+            companion = apexSignal,
+            thirdEngine = stratSignal
         )
         val pairKey = confluence.pairIdempotencyKey
-        if (confluence.isStrongConfluence && activeSig != null && apexSignal != null &&
+        if (confluence.isStrongConfluence && activeSig != null &&
             pairKey != null && pairKey != lastNotifiedConfluenceKey
         ) {
             lastNotifiedConfluenceKey = pairKey
             logAudit(
                 "CONFLUENCE",
-                confluence.status.label,
+                if (confluence.isTripleConfluence) "SUPER KUAT 3/3 · ${confluence.direction?.label}" else confluence.status.label,
                 confluence.summary
             )
             if (config.notifyOnConfluence) {
-                notifier.notifyDualConfluence(activeSig, apexSignal, confluence)
+                notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, confluence)
+            }
+            if (config.voiceAlertOnConfluence) {
+                notifier.speakConfluence(activeSig, confluence)
             }
         }
 
@@ -590,6 +603,7 @@ class ZuhriRepository(
             gate = gate,
             activeSignal = activeSig,
             apexSignal = apexSignal,
+            stratSignal = stratSignal,
             confluence = confluence,
             basisOffsetUsd = calM15.offsetUsd,
             nextHighImpactNews = upcomingHigh,
@@ -666,6 +680,10 @@ class ZuhriRepository(
 
     suspend fun saveConfig(transform: (EngineConfig) -> EngineConfig) {
         settingsStore.updateConfig(transform)
+    }
+
+    fun testVoiceAlert(direction: com.example.core.SignalDirection) {
+        notifier.testVoiceAlert(direction)
     }
 
     suspend fun logAudit(level: String, title: String, detail: String) {

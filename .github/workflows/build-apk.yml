@@ -95,8 +95,9 @@ jobs:
           body: |
             Unduh langsung file **Zuhri-XAU-V3.apk** di bawah tanpa perlu ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
             - Mesin Utama: **ZF-Core V3.0**
-            - Mesin Pendamping Independen: **APEX-Q V1**
-            - Notifikasi Khusus Konfluensi Ganda + Monitor 24/5
+            - Pendamping 1: **APEX-Q V1** (Tren & Orderflow)
+            - Pendamping 2: **STRAT-X V1** (Struktur BOS, Ichimoku, MACD, Stochastic)
+            - Notifikasi + **Suara BUY/SELL Otomatis** saat 2/3 atau 3/3 mesin searah
           files: Zuhri-XAU-V3.apk
           make_latest: true
 
