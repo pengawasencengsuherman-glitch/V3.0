@@ -1007,6 +1007,7 @@ private fun DualEngineConfluenceCard(
                 ) {
                     macro.factors.forEach { f ->
                         val fc = when {
+                            f.id == "liq" -> if (macro.isLiquidityHealthy) EmeraldBuy else AmberGate
                             f.vote > 0 -> EmeraldBuy
                             f.vote < 0 -> CrimsonSell
                             else -> InkTertiary

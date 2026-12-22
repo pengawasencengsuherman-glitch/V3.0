@@ -292,4 +292,48 @@ class V36UpgradesTest {
         assertFalse(high.isInfinite())
         assertTrue(high > low)
     }
+
+    @Test
+    fun v37Audit_macroIdempotencyStaleGuardPulseStabilityAndLiveJumpBlock() {
+        val quote = LiveQuote(
+            bid = 2950.0,
+            ask = 2950.25,
+            mid = 2950.125,
+            spreadPrice = 0.25,
+            quoteTimestampMs = 1_000L,
+            receivedAtMs = 1_000L,
+            source = FeedSource.SWISSQUOTE_BBO
+        )
+        val freshMacro = MacroSnapshot(
+            dxyPrice = 103.5,
+            dxyChangePct = -0.5,
+            us10yYield = 4.10,
+            us10yChangePct = -1.1,
+            xagPrice = 33.8,
+            xagChangePct = 0.9,
+            smtDivergence = SmtDivergenceState.BULLISH_SMT,
+            updatedAtMs = 900_000L
+        )
+        // Same M15 bucket (2 minutes apart) must produce identical idempotency key (no 60s alert spam)
+        val m1 = MacroIntermarketEngine.evaluate(900_000L + 60_000L, freshMacro, quote, 2.5, MarketSession.LDN_NY_OVERLAP)
+        val m2 = MacroIntermarketEngine.evaluate(900_000L + 180_000L, freshMacro, quote, 2.5, MarketSession.LDN_NY_OVERLAP)
+        assertEquals(m1.idempotencyKey, m2.idempotencyKey)
+        assertTrue(m1.isActionable)
+
+        // Stale macro (>20 min old) must NOT remain actionable
+        val staleMacro = MacroIntermarketEngine.evaluate(900_000L + 25L * 60_000L, freshMacro, quote, 2.5, MarketSession.LDN_NY_OVERLAP)
+        assertFalse(staleMacro.isActionable)
+
+        // PulseVolEngine idempotency key must stay identical across slight live price shifts within same bar
+        val bullM15 = buildTrendCandles(45, 2900.0, 1.4)
+        val bullH1 = buildTrendCandles(28, 2880.0, 2.4)
+        val p1 = PulseVolEngine.evaluate(1_000L, quote.copy(bid = bullM15.last().close, ask = bullM15.last().close + 0.25, mid = bullM15.last().close + 0.125), bullM15, bullH1)!!
+        val p2 = PulseVolEngine.evaluate(5_000L, quote.copy(bid = bullM15.last().close + 0.6, ask = bullM15.last().close + 0.85, mid = bullM15.last().close + 0.725), bullM15, bullH1)!!
+        assertEquals(p1.idempotencyKey, p2.idempotencyKey)
+
+        // Live intra-bar jump > 1.8x ATR from closed M15 close must be blocked by MarketGuards
+        val calmBase = buildTrendCandles(25, 2900.0, 0.4)
+        val jumpedLive = MarketGuards.checkOverextension(calmBase, calmBase.last().close + 6.5, ApexDirection.BUY, atr = 3.0)
+        assertTrue(jumpedLive.isOverextended)
+    }
 }

@@ -81,7 +81,6 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
         totalEngines: Int
     ) {
         val dirWord = if (direction == SignalDirection.BUY) "BUY" else "SELL"
-        val isTriple = agreementCount >= 3
         val idText = when {
             agreementCount >= 5 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. Semua 5 mesin teknikal dan makro sepakat $dirWord."
             agreementCount >= 4 -> "Perhatian. Sinyal sempurna XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."

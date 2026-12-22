@@ -1,6 +1,7 @@
 package com.example.core
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -43,7 +44,7 @@ object MarketGuards {
         atr: Double,
         maxBlowoffRangeAtr: Double = 2.4
     ): OverextensionCheck {
-        if (candlesM15.size < 22 || atr <= 0.1 || direction == ApexDirection.NEUTRAL) {
+        if (candlesM15.size < 22 || !atr.isFinite() || atr <= 0.1 || !entryPrice.isFinite() || direction == ApexDirection.NEUTRAL) {
             return OverextensionCheck(false, 0.0, null)
         }
         val closes = candlesM15.map { it.close }
@@ -51,6 +52,14 @@ object MarketGuards {
         val signedDistAtr = (entryPrice - ema20) / atr
 
         val last = candlesM15.last()
+        val liveJumpAtr = abs(entryPrice - last.close) / atr
+        if (liveJumpAtr > 1.8) {
+            return OverextensionCheck(
+                true, abs(signedDistAtr),
+                String.format(Locale.US, "Lonjakan live %.1f× ATR dari close M15 — rawan spike berita, tunggu retest!", liveJumpAtr)
+            )
+        }
+
         val range = max(last.high - last.low, 0.05)
         val body = abs(last.close - last.open)
         val upperWickRatio = (last.high - max(last.open, last.close)) / range
@@ -64,7 +73,7 @@ object MarketGuards {
         if (isBlowoffUp || isBlowoffDn) {
             return OverextensionCheck(
                 true, abs(signedDistAtr),
-                "Candle lonjakan ekstrem (${"%.1f".format(range / atr)}× ATR) — rawan koreksi tajam, tunggu retest!"
+                String.format(Locale.US, "Candle lonjakan ekstrem (%.1f× ATR) — rawan koreksi tajam, tunggu retest!", range / atr)
             )
         }
 
@@ -102,7 +111,7 @@ object MarketGuards {
                 zoneLow = min(low, high),
                 zoneHigh = max(low, high),
                 invalidationPrice = stopLoss,
-                label = "Area BUY ideal: ${"%.2f".format(min(low, high))} – ${"%.2f".format(max(low, high))}"
+                label = String.format(Locale.US, "Area BUY ideal: %.2f – %.2f", min(low, high), max(low, high))
             )
         } else {
             val low = entryPrice - safeAtr * 0.10
@@ -111,7 +120,7 @@ object MarketGuards {
                 zoneLow = min(low, high),
                 zoneHigh = max(low, high),
                 invalidationPrice = stopLoss,
-                label = "Area SELL ideal: ${"%.2f".format(min(low, high))} – ${"%.2f".format(max(low, high))}"
+                label = String.format(Locale.US, "Area SELL ideal: %.2f – %.2f", min(low, high), max(low, high))
             )
         }
     }
@@ -138,9 +147,9 @@ object MarketGuards {
             stressTier == StressTier.FRACTURE ->
                 GlobalSafetyCheck(false, "Stres pasar ekstrem (Fracture ≥ P95) — alert dibekukan.")
             minutesToHighImpactNews != null && minutesToHighImpactNews in -15.0..15.0 ->
-                GlobalSafetyCheck(false, "Berita USD High-Impact (${"%.0f".format(minutesToHighImpactNews)} mnt) — alert ditahan!")
+                GlobalSafetyCheck(false, String.format(Locale.US, "Berita USD High-Impact (%.0f mnt) — alert ditahan!", minutesToHighImpactNews))
             atrM5 > 0.25 && (spreadPrice / atrM5) > 0.22 ->
-                GlobalSafetyCheck(false, "Spread melebar (${"%.0f".format((spreadPrice / atrM5) * 100)}% ATR_M5) — alert ditahan.")
+                GlobalSafetyCheck(false, String.format(Locale.US, "Spread melebar (%.0f%% ATR_M5) — alert ditahan.", (spreadPrice / atrM5) * 100.0))
             else -> GlobalSafetyCheck(true, null)
         }
     }

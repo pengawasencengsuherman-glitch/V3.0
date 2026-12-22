@@ -151,8 +151,9 @@ fun CalculatorScreen(
                             .clickable {
                                 val p = snapshot.quote?.mid ?: return@clickable
                                 val atr = maxOf(snapshot.indicators.atrM15 * 1.2, 3.5)
+                                val isSell = (snapshot.activeSignal?.direction ?: snapshot.confluence.direction) == com.example.core.SignalDirection.SELL
                                 entryText = String.format(Locale.US, "%.2f", p)
-                                slText = String.format(Locale.US, "%.2f", p - atr)
+                                slText = String.format(Locale.US, "%.2f", if (isSell) p + atr else p - atr)
                             }
                             .testTag("use_live_price_button"),
                         contentAlignment = Alignment.Center

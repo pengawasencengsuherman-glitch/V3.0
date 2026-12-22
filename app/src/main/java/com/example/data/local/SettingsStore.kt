@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.EngineConfig
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "zuhri_engine_prefs_v3")
@@ -44,6 +45,9 @@ class SettingsStore(private val context: Context) {
         val COOLDOWN_UNTIL = longPreferencesKey("cooldown_until_ms")
         val CONSEC_LOSSES = intPreferencesKey("consec_losses")
         val LAST_DAY_KEY = stringPreferencesKey("last_day_key")
+        val SHADOW_WINS = intPreferencesKey("shadow_wins")
+        val SHADOW_LOSSES = intPreferencesKey("shadow_losses")
+        val SHADOW_NET_R = doublePreferencesKey("shadow_net_r")
     }
 
     val configFlow: Flow<EngineConfig> = context.dataStore.data.map { p ->
@@ -142,6 +146,23 @@ class SettingsStore(private val context: Context) {
                 p[Keys.DAILY_START_EQ] = eq
                 p[Keys.DAILY_REALIZED] = 0.0
             }
+        }
+    }
+
+    suspend fun loadShadowStats(): Triple<Int, Int, Double> {
+        val p = context.dataStore.data.first()
+        return Triple(
+            p[Keys.SHADOW_WINS] ?: 0,
+            p[Keys.SHADOW_LOSSES] ?: 0,
+            p[Keys.SHADOW_NET_R] ?: 0.0
+        )
+    }
+
+    suspend fun saveShadowStats(wins: Int, losses: Int, netR: Double) {
+        context.dataStore.edit { p ->
+            p[Keys.SHADOW_WINS] = wins.coerceAtLeast(0)
+            p[Keys.SHADOW_LOSSES] = losses.coerceAtLeast(0)
+            p[Keys.SHADOW_NET_R] = if (netR.isFinite()) netR else 0.0
         }
     }
 }

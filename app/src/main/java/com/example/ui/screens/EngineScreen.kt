@@ -459,7 +459,9 @@ fun EngineScreen(snapshot: EngineSnapshot) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         macro.factors.forEach { f ->
+                            val isLiq = f.id == "liq"
                             val fc = when {
+                                isLiq -> if (macro.isLiquidityHealthy) EmeraldBuy else AmberGate
                                 f.vote > 0 -> EmeraldBuy
                                 f.vote < 0 -> CrimsonSell
                                 else -> InkSecondary
@@ -479,9 +481,10 @@ fun EngineScreen(snapshot: EngineSnapshot) {
                                 }
                                 StatusPill(
                                     text = when {
+                                        isLiq -> if (macro.isLiquidityHealthy) "AMAN" else "LEBAR"
                                         f.vote > 0 -> "BULL"
                                         f.vote < 0 -> "BEAR"
-                                        else -> "INFO"
+                                        else -> "NETRAL"
                                     },
                                     color = fc,
                                     bgColor = fc.copy(alpha = 0.18f)

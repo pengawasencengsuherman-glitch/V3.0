@@ -1,6 +1,7 @@
 package com.example.core
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -25,7 +26,8 @@ data class MacroEngineSignal(
     val smtVote: Int,
     val factors: List<MacroFactorVote>,
     val summary: String,
-    val isActionable: Boolean
+    val isActionable: Boolean,
+    val isLiquidityHealthy: Boolean = true
 )
 
 /**
@@ -76,8 +78,8 @@ object MacroIntermarketEngine {
                 else -> dayVote
             }
             val text = macro.dxyPrice?.let { p ->
-                val chgTxt = chg?.let { "%+.2f%%".format(it) } ?: "—"
-                "${"%.2f".format(p)} ($chgTxt)"
+                val chgTxt = chg?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—"
+                String.format(Locale.US, "%.2f (%s)", p, chgTxt)
             } ?: "Data DXY offline"
             finalVote to text
         }
@@ -93,8 +95,8 @@ object MacroIntermarketEngine {
                 else -> 0
             }
             val text = y?.let {
-                val chgTxt = chg?.let { c -> "%+.2f%%".format(c) } ?: "—"
-                "${"%.3f%%".format(it)} ($chgTxt)"
+                val chgTxt = chg?.let { c -> String.format(Locale.US, "%+.2f%%", c) } ?: "—"
+                String.format(Locale.US, "%.3f%% (%s)", it, chgTxt)
             } ?: "Data US10Y offline"
             v to text
         }
@@ -110,8 +112,8 @@ object MacroIntermarketEngine {
                 else -> 0
             }
             val text = p?.let {
-                val chgTxt = chg?.let { c -> "%+.2f%%".format(c) } ?: "—"
-                "$${"%.2f".format(it)} ($chgTxt)"
+                val chgTxt = chg?.let { c -> String.format(Locale.US, "%+.2f%%", c) } ?: "—"
+                String.format(Locale.US, "$%.2f (%s)", it, chgTxt)
             } ?: "Data XAG offline"
             v to text
         }
@@ -157,7 +159,9 @@ object MacroIntermarketEngine {
         }
 
         val hasData = macro.dxyPrice != null || macro.xagPrice != null || macro.us10yYield != null
+        val isMacroStale = macro.updatedAtMs > 0L && (nowMs - macro.updatedAtMs) > 20L * 60_000L
         val isActionable = hasData &&
+            !isMacroStale &&
             direction != ApexDirection.NEUTRAL &&
             agreeing >= MIN_AGREEING_MACRO_FACTORS &&
             opposite == 0 &&
@@ -165,12 +169,14 @@ object MacroIntermarketEngine {
 
         val summary = when {
             !hasData -> "MACRO-X menunggu data eksternal DXY / US10Y / Silver."
+            isMacroStale -> "Data makro usang (>20 mnt) — menunggu sinkronisasi ulang DXY/US10Y/XAG."
             isActionable -> "MACRO-X ${direction.label} ($convictionPct%): $agreeing/4 penggerak makro ($dxyReadout · $liqReadout) searah."
             direction != ApexDirection.NEUTRAL && opposite > 0 -> "MACRO-X campuran ($agreeing searah vs $opposite lawan) — validasi makro belum bersih."
             else -> "MACRO-X netral ($liqReadout). Belum ada dorongan DXY/Yield/Silver kuat."
         }
 
-        val bucket = nowMs / 60_000L
+        // Bucket to M15 bar boundary (900_000 ms) so confluence alerts never spam every 60 seconds
+        val bucket = nowMs / (15L * 60_000L)
         return MacroEngineSignal(
             idempotencyKey = "MAC-${direction.name.first()}-$bucket",
             timestampMs = nowMs,
@@ -180,9 +186,10 @@ object MacroIntermarketEngine {
             yieldVote = yieldVote,
             silverVote = silverVote,
             smtVote = smtVote,
-            factors = factors + MacroFactorVote("liq", "Likuiditas & Spread", liqReadout, if (liqHealthy) 0 else 0, 0.0),
+            factors = factors + MacroFactorVote("liq", "Likuiditas & Spread", liqReadout, 0, 0.0),
             summary = summary,
-            isActionable = isActionable
+            isActionable = isActionable,
+            isLiquidityHealthy = liqHealthy
         )
     }
 }

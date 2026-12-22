@@ -109,7 +109,7 @@ class FreeMarketClient {
         val start = System.currentTimeMillis()
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 14; ZuhriXauV3/3.0)")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; ZuhriXauV3/3.7)")
             .header("Accept", "application/json")
             .build()
         client.newCall(request).execute().use { response ->
@@ -359,7 +359,8 @@ class FreeMarketClient {
         range: String = "2d"
     ): Pair<Double, Pair<Double, List<Candle>>>? = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (!shouldTry("YAHOO_MACRO", now)) return@withContext null
+        val backoffKey = "YAHOO_MACRO_$symbol"
+        if (!shouldTry(backoffKey, now)) return@withContext null
         val encoded = java.net.URLEncoder.encode(symbol, "UTF-8")
         val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
         for (host in hosts) {
@@ -379,12 +380,18 @@ class FreeMarketClient {
                 } else 0.0
                 val candles = parseYahooCandlesFromResult(result)
                 if (price.isFinite()) {
+                    failureCountMap[backoffKey] = 0
+                    backoffUntilMap[backoffKey] = 0L
                     markSuccess("YAHOO_MACRO", latency, isActive = true)
                     return@withContext price to (changePct to candles)
                 }
             } catch (e: Exception) {
                 if (host == hosts.last()) {
-                    markFailure("YAHOO_MACRO", e.message ?: "Macro error")
+                    val fails = (failureCountMap[backoffKey] ?: 0) + 1
+                    failureCountMap[backoffKey] = fails
+                    val backoffSec = (2L shl minOf(fails, 5)).coerceAtMost(60L)
+                    backoffUntilMap[backoffKey] = System.currentTimeMillis() + backoffSec * 1000L
+                    markFailure("YAHOO_MACRO", "$symbol: ${e.message ?: "Macro error"}")
                 }
             }
         }

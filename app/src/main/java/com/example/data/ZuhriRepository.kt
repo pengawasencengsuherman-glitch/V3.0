@@ -14,8 +14,6 @@ import com.example.core.IndicatorSnapshot
 import com.example.core.Indicators
 import com.example.core.LiveQuote
 import com.example.core.MacroSnapshot
-import com.example.core.BacktestReport
-import com.example.core.BacktestEngine
 import com.example.core.MacroIntermarketEngine
 import com.example.core.MarketGuards
 import com.example.core.MarketRegime
@@ -93,6 +91,9 @@ class ZuhriRepository(
     private var activeRegime: MarketRegime = MarketRegime.TRANSITION
     private var stableBarsAfterCooldown: Int = 0
     private var lastNotifiedConfluenceKey: String? = null
+    private var lastConfluenceAlertAtMs: Long = 0L
+    private var lastConfluenceAlertDir: SignalDirection? = null
+    private var lastAutoCooldownTriggerMs: Long = 0L
     private var lastMilestoneTp1Key: String? = null
     private var lastMilestoneSlKey: String? = null
     private var lastStatusNotifMs: Long = 0L
@@ -101,7 +102,7 @@ class ZuhriRepository(
     private val rangingZDriftSamples = ArrayDeque<Double>()
     private var currentConfig: EngineConfig = EngineConfig()
 
-    // Lightweight live Bid/Ask shadow paper-tracker for confluence accuracy transparency
+    // Lightweight live Bid/Ask shadow paper-tracker for confluence accuracy transparency (persisted in DataStore)
     private data class ShadowPosition(val key: String, val dir: SignalDirection, val entry: Double, val sl: Double, val tp1: Double)
     private var activeShadow: ShadowPosition? = null
     private var shadowWins = 0
@@ -120,6 +121,10 @@ class ZuhriRepository(
         }
         scope.launch {
             loadVaultHistory()
+            val (w, l, r) = runCatching { settingsStore.loadShadowStats() }.getOrDefault(Triple(0, 0, 0.0))
+            shadowWins = w
+            shadowLosses = l
+            shadowNetR = r
         }
     }
 
@@ -246,7 +251,9 @@ class ZuhriRepository(
                 val vwap = vwapSeries[i]
                 val zDrift = (c.close - vwap) / atr
                 val medVol = Indicators.medianVolumeSameHour(window, c.timestampMs, 20)
-                val vRatio = max(0.0, c.volume) / max(medVol, 1.0)
+                // Prevent zero-volume proxy candles from artificially crushing sRaw to 0.25*|zDrift|
+                val safeVol = if (c.volume > 0.0) c.volume else max(medVol, 1.0)
+                val vRatio = safeVol / max(medVol, 1.0)
                 val sRaw = ZfCoreEngine.computeSRawValue(zDrift, vRatio)
                 val adx = Indicators.wilderAdx(window, 14)
                 val er = Indicators.kaufmanEr(window.map { it.close }, 14)
@@ -431,8 +438,9 @@ class ZuhriRepository(
         val medVol = if (evalM15.isNotEmpty()) {
             Indicators.medianVolumeSameHour(evalM15, evalM15.last().timestampMs, 20)
         } else 100.0
-        // Closed bar volume avoids V_ratio collapsing to ~0.10 at minute 1 of a forming candle
-        val currentVol = evalM15.lastOrNull()?.volume ?: medVol
+        // Closed bar volume avoids V_ratio collapsing to ~0.10 at minute 1 of a forming candle; fallback to medVol on 0-volume feeds
+        val rawLastVol = evalM15.lastOrNull()?.volume ?: 0.0
+        val currentVol = if (rawLastVol > 0.0) rawLastVol else medVol
 
         // Instant in-memory warmup seed using SINGLE-SOURCE-OF-TRUTH sRaw + rolling per-bar ATR(14)
         if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS && evalM15.size >= 60) {
@@ -593,7 +601,10 @@ class ZuhriRepository(
             inCooldown -> SystemState.COOLDOWN
             session == MarketSession.WEEKEND_STANDBY -> SystemState.WEEKEND_STANDBY
             stress.tier == StressTier.FRACTURE && !isWarmup -> {
-                triggerCooldown(30, "Fracture S_raw ≥ P95 terdeteksi otomatis")
+                if (nowMs - lastAutoCooldownTriggerMs >= 60_000L) {
+                    lastAutoCooldownTriggerMs = nowMs
+                    triggerCooldown(30, "Fracture S_raw ≥ P95 terdeteksi otomatis")
+                }
                 SystemState.COOLDOWN
             }
             isWarmup -> SystemState.WARMUP
@@ -610,6 +621,12 @@ class ZuhriRepository(
         } else {
             "Memindai setup candle M15…"
         }
+        // Recompute SMT divergence on CLOSED M15 gold bars so it stays fresh & repaint-free
+        val freshSmt = if (curr.macro.dxyCandles.size >= 24 && evalM15.size >= 24) {
+            ZfCoreEngine.computeSmtDivergence(evalM15, curr.macro.dxyCandles)
+        } else curr.macro.smtDivergence
+        val freshMacro = curr.macro.copy(smtDivergence = freshSmt)
+
         if (systemState == SystemState.ACTIVE && quote != null && activeSig == null) {
             val zfEval = ZfCoreEngine.evaluatePlaybooksWithReason(
                 nowMs = nowMs,
@@ -620,7 +637,7 @@ class ZuhriRepository(
                 momentum = momentum,
                 regime = activeRegime,
                 session = session,
-                smt = curr.macro.smtDivergence,
+                smt = freshSmt,
                 gate = gate,
                 config = config
             )
@@ -671,7 +688,7 @@ class ZuhriRepository(
         // Independent Intermarket Engine 4 (MACRO-X V1) — ZERO gold candles! Reads DXY, US10Y, Silver & SMT
         val macroSignal = MacroIntermarketEngine.evaluate(
             nowMs = nowMs,
-            macro = curr.macro,
+            macro = freshMacro,
             quote = quote,
             atrM5 = atrM5,
             session = session
@@ -718,12 +735,17 @@ class ZuhriRepository(
         } else null
 
         val pairKey = confluence.pairIdempotencyKey
+        val dirCooldownPassed = confluence.direction != lastConfluenceAlertDir ||
+            (nowMs - lastConfluenceAlertAtMs) >= 10L * 60_000L
         if (confluence.isStrongConfluence &&
             globalSafety.isSafeForConfluenceAlert &&
             pairKey != null &&
-            pairKey != lastNotifiedConfluenceKey
+            pairKey != lastNotifiedConfluenceKey &&
+            dirCooldownPassed
         ) {
             lastNotifiedConfluenceKey = pairKey
+            lastConfluenceAlertAtMs = nowMs
+            lastConfluenceAlertDir = confluence.direction
             logAudit(
                 "CONFLUENCE",
                 when {
@@ -759,27 +781,30 @@ class ZuhriRepository(
                 shadowLosses++
                 shadowNetR -= 1.0
                 activeShadow = null
+                runCatching { settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR) }
                 logAudit("INFO", "Shadow SL (-1.00R)", "Total: ${shadowWins}W/${shadowLosses}L (${"%+.2f".format(shadowNetR)}R)")
             } else if (hitTp) {
                 val r = tpDist / slDist
                 shadowWins++
                 shadowNetR += r
                 activeShadow = null
+                runCatching { settingsStore.saveShadowStats(shadowWins, shadowLosses, shadowNetR) }
                 logAudit("SIGNAL", "Shadow TP1 (+${"%.2f".format(r)}R)", "Total: ${shadowWins}W/${shadowLosses}L (${"%+.2f".format(shadowNetR)}R)")
             }
         }
 
         val shadowTotal = shadowWins + shadowLosses
         val shadowSummary = when {
-            shadowTotal == 0 && activeShadow != null -> "Shadow aktif: ${activeShadow!!.dir.label} @ ${"%.2f".format(activeShadow!!.entry)}"
+            shadowTotal == 0 && activeShadow != null -> "Aktif: ${activeShadow!!.dir.label} @ ${String.format(java.util.Locale.US, "%.2f", activeShadow!!.entry)}"
             shadowTotal == 0 -> "Belum ada hasil shadow live (menunggu sinyal searah aman)."
             else -> {
                 val wr = (shadowWins.toDouble() / shadowTotal) * 100.0
-                "Shadow Live: ${shadowWins}W/${shadowLosses}L (${"%.0f".format(wr)}% · ${"%+.2f".format(shadowNetR)}R)"
+                String.format(java.util.Locale.US, "%dW/%dL (%.0f%% · %+.2fR)", shadowWins, shadowLosses, wr, shadowNetR)
             }
         }
 
         val updatedPre = curr.copy(
+            macro = freshMacro,
             indicators = indicators,
             stress = stress,
             momentum = momentum,
@@ -812,14 +837,15 @@ class ZuhriRepository(
         val updated = updatedPre.copy(simpleVerdict = BasisCalibrator.buildSimpleVerdict(updatedPre))
         _snapshot.value = updated
 
-        // Real-time TP1 / SL Hit alert (non-destructive: notifies & speaks without silently altering broker balance)
+        // Real-time TP1 / SL Hit alert using realistic Bid for BUY and Ask for SELL (zero false mid-price alerts!)
         if (activeSig != null && quote != null) {
             val isBuy = activeSig.direction == com.example.core.SignalDirection.BUY
-            val hitTp1 = if (isBuy) quote.mid >= activeSig.tp1Price else quote.mid <= activeSig.tp1Price
-            val hitSl = if (isBuy) quote.mid <= activeSig.stopLoss else quote.mid >= activeSig.stopLoss
+            val exitPrice = if (isBuy) quote.bid else quote.ask
+            val hitTp1 = if (isBuy) exitPrice >= activeSig.tp1Price else exitPrice <= activeSig.tp1Price
+            val hitSl = if (isBuy) exitPrice <= activeSig.stopLoss else exitPrice >= activeSig.stopLoss
             if (hitTp1 && activeSig.idempotencyKey != lastMilestoneTp1Key) {
                 lastMilestoneTp1Key = activeSig.idempotencyKey
-                val msg = "TP1 ${"%.2f".format(activeSig.tp1Price)} tersentuh! Ambil 50% profit & geser SL ke BE."
+                val msg = String.format(java.util.Locale.US, "TP1 %.2f tersentuh (exit %.2f)! Ambil 50%% profit & geser SL ke BE.", activeSig.tp1Price, exitPrice)
                 logAudit("SIGNAL", "TP1 TERCAPAI · ${activeSig.direction.label}", msg)
                 if (config.notifyOnSignal) notifier.notifyTradeMilestone("TP1 Tercapai · Geser SL ke BE", msg)
                 if (config.voiceAlertOnConfluence) {

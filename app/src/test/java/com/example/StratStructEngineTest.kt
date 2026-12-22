@@ -60,7 +60,11 @@ class StratStructEngineTest {
 
         val bearM15 = buildTrendCandles(45, 3000.0, -1.3)
         val bearH1 = buildTrendCandles(28, 3020.0, -2.2)
-        val bearQuote = bullQuote.copy(bid = bearM15.last().close, ask = bearM15.last().close + 0.25)
+        val bearQuote = bullQuote.copy(
+            bid = bearM15.last().close,
+            ask = bearM15.last().close + 0.25,
+            mid = bearM15.last().close + 0.125
+        )
         val bear = StratStructEngine.evaluate(2_000L, bearQuote, bearM15, bearH1)
         assertNotNull(bear)
         assertEquals(ApexDirection.SELL, bear!!.direction)
@@ -135,7 +139,11 @@ class StratStructEngineTest {
 
         val bearM15 = buildTrendCandles(45, 3000.0, -1.4)
         val bearH1 = buildTrendCandles(28, 3020.0, -2.4)
-        val bearQuote = bullQuote.copy(bid = bearM15.last().close, ask = bearM15.last().close + 0.25)
+        val bearQuote = bullQuote.copy(
+            bid = bearM15.last().close,
+            ask = bearM15.last().close + 0.25,
+            mid = bearM15.last().close + 0.125
+        )
         val pulseSell = com.example.core.PulseVolEngine.evaluate(2_000L, bearQuote, bearM15, bearH1)
         assertNotNull(pulseSell)
         assertEquals(ApexDirection.SELL, pulseSell!!.direction)

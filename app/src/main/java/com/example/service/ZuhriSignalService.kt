@@ -11,12 +11,19 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import com.example.ZuhriApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
- * Play-Policy compliant dataSync Foreground Service keeping all 4 independent engines live 24/5,
- * including when the phone screen is locked/off (PARTIAL_WAKE_LOCK + START_STICKY + swipe-away restart).
+ * Play-Policy compliant dataSync Foreground Service keeping all 5 orthogonal engines live 24/5,
+ * including when the phone screen is locked/off (auto-renewing PARTIAL_WAKE_LOCK + START_STICKY + swipe-away restart).
  */
 class ZuhriSignalService : Service() {
 
@@ -46,6 +53,8 @@ class ZuhriSignalService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wakeRenewJob: Job? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var userStopped = false
 
     private fun acquireWakeLock() {
@@ -56,16 +65,28 @@ class ZuhriSignalService : Service() {
                     setReferenceCounted(false)
                 }
             }
-            if (wakeLock?.isHeld != true) {
-                // Renewed cap of 6 hours; safely re-acquired on next service tick/start
-                wakeLock?.acquire(6L * 60L * 60L * 1000L)
-            }
+            // Refresh with a 6-hour cap; renewed every 4 hours by wakeRenewJob so overnight Doze never kills alerts
+            wakeLock?.acquire(6L * 60L * 60L * 1000L)
         } catch (_: Exception) {
             // Never crash on strict OEM power managers
         }
     }
 
+    private fun startWakeLockRenewalLoop() {
+        wakeRenewJob?.cancel()
+        wakeRenewJob = serviceScope.launch {
+            while (isActive && !userStopped) {
+                delay(4L * 60L * 60L * 1000L)
+                if (!userStopped) {
+                    acquireWakeLock()
+                }
+            }
+        }
+    }
+
     private fun releaseWakeLock() {
+        wakeRenewJob?.cancel()
+        wakeRenewJob = null
         try {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (_: Exception) {
@@ -117,6 +138,7 @@ class ZuhriSignalService : Service() {
         }
 
         acquireWakeLock()
+        startWakeLockRenewalLoop()
         app.repository.startEngineLoop()
         return START_STICKY
     }

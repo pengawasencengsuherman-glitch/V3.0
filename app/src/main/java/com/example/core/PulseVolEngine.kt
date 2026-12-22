@@ -1,6 +1,7 @@
 package com.example.core
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -126,7 +127,8 @@ object PulseVolEngine {
             else -> "PULSE-V netral ($sqState · $fvgState). Belum ada ledakan impuls searah."
         }
 
-        val idKey = "PULSE-${Indicators.sha256Short("${lastBar.timestampMs}|${direction.name}|$convictionPct")}"
+        // Anchor idempotency strictly to M15 bar + direction (never convictionPct!) so alerts never spam
+        val idKey = "PULSE-${direction.name.first()}-${lastBar.timestampMs / 900_000L}"
 
         return PulseVolSignal(
             idempotencyKey = idKey,
@@ -194,7 +196,7 @@ object PulseVolEngine {
             momDelta < -deadband -> -1
             else -> 0
         }
-        val readout = "$stateLabel · Δ ${"%+.2f".format(momDelta)}"
+        val readout = String.format(Locale.US, "%s · Δ %+.2f", stateLabel, momDelta)
         return Triple(vote, readout, stateLabel)
     }
 
@@ -257,7 +259,7 @@ object PulseVolEngine {
             atrNorm <= -0.65 -> -1
             else -> 0
         }
-        val readout = "${"%+.2f%%".format(rocPct)} (${"%+.2f".format(atrNorm)} ATR)"
+        val readout = String.format(Locale.US, "%+.2f%% (%+.2f ATR)", rocPct, atrNorm)
         return Triple(vote, readout, rocPct)
     }
 
@@ -275,7 +277,7 @@ object PulseVolEngine {
             ratio <= -0.30 -> -1
             else -> 0
         }
-        val label = "${"%+.0f%%".format(ratio * 100.0)} tekanan body"
+        val label = String.format(Locale.US, "%+.0f%% tekanan body", ratio * 100.0)
         return Triple(vote, label, ratio)
     }
 
@@ -299,7 +301,7 @@ object PulseVolEngine {
             vote < 0 -> "H1 TURUN"
             else -> "H1 DATAR"
         }
-        return Triple(vote, "ATR7/21 ${"%.2f×".format(expRatio)} · ${"%+.2f".format(netMove)}", state)
+        return Triple(vote, String.format(Locale.US, "ATR7/21 %.2f× · %+.2f", expRatio, netMove), state)
     }
 
     private fun averageTrueRange(candles: List<Candle>, period: Int): Double {

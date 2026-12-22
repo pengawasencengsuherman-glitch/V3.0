@@ -91,14 +91,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3.6 — Latest APK
+          name: Zuhri XAU V3.7 — Audit Maksimal APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.6, build 6) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **5 Mesin Ortogonal (Gratis, Tanpa API Key)**: **ZF-Core V3.0** + **APEX-Q V1** + **STRAT-X V1** + **PULSE-V V1** + mesin ke-5 **MACRO-X V1** (DXY, US10Y, Silver SI=F, SMT, likuiditas — nol indikator candle emas)
-            - **Mixture-of-Experts & Anti-Pucuk**: Konfluensi berbobot rezim pasar (`2/5` s/d `5/5 MUTLAK`), guard anti-blow-off & ekor penolakan >58%, serta **Area Pullback Entry** 2 tahap
-            - **Global Safety Gate & Fix sRaw**: Tahan alert saat Berita USD High-Impact (`±15 mnt`), rollover, weekend, cooldown, fracture, atau spread ekstrem; perbaikan tunggal rumus `sRaw` + winsorization
-            - **Backtest Historis Real & Shadow Live**: Uji gratis di tab Kalkulator (SL-first, nol lookahead, biaya spread/komisi/slippage real) + pelacak Bid/Ask Shadow Live di layar utama
-            - **Tetap ON Saat Layar Mati (24/5)**: `PARTIAL_WAKE_LOCK`, `stopWithTask=false`, auto-resume pasca restart HP (`BOOT_COMPLETED`), watchdog swipe-away, & pintasan **Jangan Optimalkan Baterai**
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.7, build 7) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **5 Mesin Ortogonal (Gratis, Tanpa API Key)**: **ZF-Core V3.0** + **APEX-Q V1** + **STRAT-X V1** + **PULSE-V V1** + **MACRO-X V1** (DXY, US10Y, Silver SI=F, SMT, likuiditas — nol indikator candle emas)
+            - **Perbaikan Audit Mendalam v3.7**:
+              - Anti-spam notifikasi: bucket idempotensi M15 pada `MACRO-X` & `PULSE-V` + jeda 10 menit per arah + debounce auto-cooldown
+              - WakeLock auto-renew tiap 4 jam (tidak mati lagi setelah 6 jam layar off semalaman!)
+              - Backoff Yahoo per-simbol (1 error `^TNX` tidak lagi mematikan DXY & Silver) + guard data makro usang (>20 mnt)
+              - Guard lonjakan live intra-bar (`>1.8× ATR` dari close M15) + fallback volume nol agar `sRaw` tidak runtuh
+              - Milestone TP1/SL realistis (pakai **Bid** untuk BUY & **Ask** untuk SELL) + SMT dihitung dari candle M15 tertutup
+              - **Shadow Live** tersimpan permanen (DataStore) agar tetap utuh walau servis restart / HP reboot
+            - **Backtest Historis Real**: Uji konservatif (SL-first, nol lookahead, biaya spread/komisi/slippage) langsung di tab Kalkulator
           files: Zuhri-XAU-V3.apk
           make_latest: true
 
