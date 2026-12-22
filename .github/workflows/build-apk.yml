@@ -91,13 +91,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3.4 — Latest APK
+          name: Zuhri XAU V3.5 — Latest APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.4, build 4) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - Mesin Utama: **ZF-Core V3.0** + Pendamping 1: **APEX-Q V1** + Pendamping 2: **STRAT-X V1**
-            - **Anti-Lag 24/5**: Loop harga live dipisah total dari OHLCV/Makro paralel + Android 15+ safe `onTimeout`
-            - **Anti-Ngaco**: Kalibrasi basis `GC=F` → Spot, *closed-bar* anti-repaint, filter jam server (median HTTP Date), dedup/sanitasi candle
-            - **Suara BUY/SELL + Alert TP1/SL Otomatis** (offline tanpa API key)
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.5, build 5) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **4 Mesin Independen (Tanpa Indikator Tumpang Tindih)**: **ZF-Core V3.0** (VWAP/Stress/Playbook) + **APEX-Q V1** (Supertrend/HMA/LinReg/Donchian/CLV) + **STRAT-X V1** (Fractal BOS/Ichimoku/MACD/Stoch) + **PULSE-V V1** (TTM Squeeze/FVG/ROC/Impuls Body/Ekspansi H1)
+            - **Perbaikan Total Sinyal Tersumbat**: Buka blackout sesi Playbook A & D, toleransi latensi tick dinamis, warmup instan dari M15 kalibrasi, HTF bias adaptif EMA21/55, fallback volume nol, & konfluensi otomatis 2/4, 3/4, hingga 4/4
+            - **Diagnosa Live & Peringatan Lot Kecil**: Status transparan di layar + notifikasi & suara BUY/SELL otomatis (offline tanpa API key)
+            - **Tetap ON Saat Layar Mati (24/5)**: `PARTIAL_WAKE_LOCK`, `stopWithTask=false`, auto-resume pasca restart HP (`BOOT_COMPLETED`), watchdog swipe-away, & pintasan **Jangan Optimalkan Baterai** di tab Kontrol
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

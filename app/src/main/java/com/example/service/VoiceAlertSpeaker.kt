@@ -82,15 +82,15 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
     ) {
         val dirWord = if (direction == SignalDirection.BUY) "BUY" else "SELL"
         val isTriple = agreementCount >= 3
-        val idText = if (isTriple) {
-            "Perhatian. Sinyal super kuat XAUUSD searah $dirWord. Semua 3 mesin independen sepakat $dirWord."
-        } else {
-            "Perhatian. Sinyal XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat, playbook $playbookCode."
+        val idText = when {
+            agreementCount >= 4 -> "Perhatian. Sinyal sempurna XAUUSD searah $dirWord. Semua 4 mesin independen sepakat $dirWord."
+            agreementCount >= 3 -> "Perhatian. Sinyal super kuat XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin independen sepakat $dirWord."
+            else -> "Perhatian. Sinyal XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat."
         }
-        val enText = if (isTriple) {
-            "Super alert. All 3 engines aligned XAUUSD $dirWord."
-        } else {
-            "Alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
+        val enText = when {
+            agreementCount >= 4 -> "Perfect alert. All 4 engines aligned XAUUSD $dirWord."
+            agreementCount >= 3 -> "Super alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
+            else -> "Alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
         }
         enqueueSpeech(idText, enText, UTTERANCE_CONFLUENCE)
     }

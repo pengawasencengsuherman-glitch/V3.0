@@ -17,6 +17,7 @@ import com.example.core.MacroSnapshot
 import com.example.core.MarketRegime
 import com.example.core.MarketSession
 import com.example.core.MarketSessionClock
+import com.example.core.PulseVolEngine
 import com.example.core.SignalStatus
 import com.example.core.StratStructEngine
 import com.example.core.StressTier
@@ -397,11 +398,20 @@ class ZuhriRepository(
         val vwap = vwapSeries.lastOrNull() ?: quote?.mid ?: closesM15.lastOrNull() ?: 0.0
 
         val closesH1 = alignedH1.map { it.close }
-        val ema50Htf = if (closesH1.size >= 20) Indicators.emaLast(closesH1, 50) else vwap
-        val ema200Htf = if (closesH1.size >= 60) Indicators.emaLast(closesH1, 200) else ema50Htf
+        val useFastHtf = closesH1.size < 180
+        val ema50Htf = when {
+            closesH1.size >= 20 && useFastHtf -> Indicators.emaLast(closesH1, 21)
+            closesH1.size >= 20 -> Indicators.emaLast(closesH1, 50)
+            else -> vwap
+        }
+        val ema200Htf = when {
+            closesH1.size >= 55 && useFastHtf -> Indicators.emaLast(closesH1, 55)
+            closesH1.size >= 60 -> Indicators.emaLast(closesH1, 200)
+            else -> ema50Htf
+        }
         val htfBias = when {
-            ema50Htf > ema200Htf + atrM15 * 0.15 -> "BULLISH"
-            ema50Htf < ema200Htf - atrM15 * 0.15 -> "BEARISH"
+            ema50Htf > ema200Htf + atrM15 * 0.05 -> "BULLISH"
+            ema50Htf < ema200Htf - atrM15 * 0.05 -> "BEARISH"
             else -> "NETRAL"
         }
 
@@ -411,6 +421,25 @@ class ZuhriRepository(
         } else 100.0
         // Closed bar volume avoids V_ratio collapsing to ~0.10 at minute 1 of a forming candle
         val currentVol = evalM15.lastOrNull()?.volume ?: medVol
+
+        // Instant in-memory warmup seed from Spot-calibrated M15 bars so app never stalls in WARMUP if Yahoo 60d fails
+        if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS && evalM15.size >= 60) {
+            val seedSamples = ArrayList<Double>()
+            val seedStart = max(20, evalM15.size - 160)
+            for (idx in seedStart until evalM15.size) {
+                val bar = evalM15[idx]
+                val vwapAtBar = vwapSeries.getOrNull(idx) ?: bar.close
+                val localAtr = max(atrM15, 1.5)
+                val z = (bar.close - vwapAtBar) / localAtr
+                val vr = if (medVol > 1.0 && bar.volume > 0.0) (bar.volume / medVol).coerceIn(0.4, 3.0) else 1.0
+                val s = abs(z) * (0.65 + 0.35 * vr)
+                if (s.isFinite()) seedSamples.add(s)
+            }
+            if (seedSamples.size >= ZfCoreEngine.MIN_WARMUP_SESSIONS) {
+                sRawHistory.clear()
+                sRawHistory.addAll(seedSamples)
+            }
+        }
 
         // AUDIT FIX #4: Use actual rolling live spread median when >= 20 real BBO samples collected
         val medSpread = if (rollingSpreadSamples.size >= 20) {
@@ -512,7 +541,7 @@ class ZuhriRepository(
             }
 
             // Track cooldown unlock 3 stable bars
-            if (stress.sRaw < stress.p50 && (quote?.spreadPrice ?: 0.0) <= 0.15 * atrM5) {
+            if (stress.sRaw < stress.p50 && (quote?.spreadPrice ?: 0.0) <= 0.18 * atrM5) {
                 stableBarsAfterCooldown++
             } else {
                 stableBarsAfterCooldown = 0
@@ -539,7 +568,8 @@ class ZuhriRepository(
             staleTickSec = staleSec,
             ntpDriftMs = marketClient.lastClockDriftMs,
             stress = stress,
-            isWarmup = isWarmup
+            isWarmup = isWarmup,
+            pollingIntervalSec = config.pollingIntervalSec
         )
 
         // State machine transition (Bab 8.2)
@@ -558,10 +588,17 @@ class ZuhriRepository(
             else -> SystemState.ACTIVE
         }
 
-        // Evaluate deterministic Playbook A–D signals if ACTIVE
+        // Evaluate deterministic Playbook A–D signals if ACTIVE (with transparent diagnostic note)
         var activeSig = curr.activeSignal?.takeIf { it.expiresAtMs > nowMs && it.status == SignalStatus.ACTIVE }
+        var zfDiagnosticNote = if (activeSig != null) {
+            "ZF-Core aktif: ${activeSig.direction.label} Playbook ${activeSig.playbook.code}."
+        } else if (!gate.passed) {
+            gate.blockingReasons.firstOrNull() ?: "Filter proteksi menahan entry baru."
+        } else {
+            "Memindai setup candle M15…"
+        }
         if (systemState == SystemState.ACTIVE && quote != null && activeSig == null) {
-            val candidate = ZfCoreEngine.evaluatePlaybooks(
+            val zfEval = ZfCoreEngine.evaluatePlaybooksWithReason(
                 nowMs = nowMs,
                 quote = quote,
                 candlesM15 = evalM15,
@@ -574,6 +611,8 @@ class ZuhriRepository(
                 gate = gate,
                 config = config
             )
+            zfDiagnosticNote = zfEval.diagnosticNote
+            val candidate = zfEval.signal
             if (candidate != null) {
                 val insertedId = withContext(Dispatchers.IO) {
                     database.signalDao().insertIfAbsent(SignalEntity.fromDomain(candidate))
@@ -592,7 +631,7 @@ class ZuhriRepository(
             }
         }
 
-        // Independent Companion Engine 1 (APEX-Q V1) — evaluates closed Spot-calibrated bars independently
+        // Independent Companion Engine 1 (APEX-Q V1) — Adaptive Trend, LinReg, Donchian & CLV
         val apexSignal = ApexQuantEngine.evaluate(
             nowMs = nowMs,
             quote = quote,
@@ -600,7 +639,7 @@ class ZuhriRepository(
             candlesH1 = alignedH1
         )
 
-        // Independent Companion Engine 2 (STRAT-X V1) — pure structure & oscillator, zero overlap with ZF & APEX
+        // Independent Companion Engine 2 (STRAT-X V1) — Fractal BOS, Ichimoku, MACD & Stochastic
         val stratSignal = StratStructEngine.evaluate(
             nowMs = nowMs,
             quote = quote,
@@ -608,25 +647,36 @@ class ZuhriRepository(
             candlesH1 = alignedH1
         )
 
-        // Compare all 3 independent engines (ZF-Core V3.0 vs APEX-Q V1 vs STRAT-X V1)
+        // Independent Companion Engine 3 (PULSE-V V1) — TTM Squeeze, Fair Value Gap, ROC & Body Impulse
+        val pulseSignal = PulseVolEngine.evaluate(
+            nowMs = nowMs,
+            quote = quote,
+            candlesM15 = evalM15,
+            candlesH1 = alignedH1
+        )
+
+        // Compare all 4 strictly independent engines (ZF-Core, APEX-Q, STRAT-X, PULSE-V)
         val confluence = DualEngineConfluence.compare(
             mainSignal = activeSig,
             mainHtfBias = indicators.htfBias,
             companion = apexSignal,
-            thirdEngine = stratSignal
+            thirdEngine = stratSignal,
+            fourthEngine = pulseSignal
         )
         val pairKey = confluence.pairIdempotencyKey
-        if (confluence.isStrongConfluence && activeSig != null &&
-            pairKey != null && pairKey != lastNotifiedConfluenceKey
-        ) {
+        if (confluence.isStrongConfluence && pairKey != null && pairKey != lastNotifiedConfluenceKey) {
             lastNotifiedConfluenceKey = pairKey
             logAudit(
                 "CONFLUENCE",
-                if (confluence.isTripleConfluence) "SUPER KUAT 3/3 · ${confluence.direction?.label}" else confluence.status.label,
+                when {
+                    confluence.isQuadConfluence -> "SEMPURNA 4/4 · ${confluence.direction?.label}"
+                    confluence.isTripleConfluence -> "SUPER KUAT 3/${confluence.totalEngines} · ${confluence.direction?.label}"
+                    else -> "SEARAH ${confluence.agreementCount}/${confluence.totalEngines} · ${confluence.direction?.label}"
+                },
                 confluence.summary
             )
             if (config.notifyOnConfluence) {
-                notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, confluence)
+                notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, pulseSignal, confluence)
             }
             if (config.voiceAlertOnConfluence) {
                 notifier.speakConfluence(activeSig, confluence)
@@ -646,8 +696,10 @@ class ZuhriRepository(
             activeSignal = activeSig,
             apexSignal = apexSignal,
             stratSignal = stratSignal,
+            pulseSignal = pulseSignal,
             confluence = confluence,
             basisOffsetUsd = calM15.offsetUsd,
+            zfDiagnosticNote = zfDiagnosticNote,
             nextHighImpactNews = upcomingHigh,
             minutesToNextNews = minsToNews,
             feedHealthList = marketClient.getHealthSnapshot(),

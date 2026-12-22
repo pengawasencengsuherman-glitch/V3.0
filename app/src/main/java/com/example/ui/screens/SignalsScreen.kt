@@ -106,10 +106,10 @@ fun SignalsScreen(
                     PlaybookType.entries.forEach { pb ->
                         val unlocked = pb in snapshot.regime.allowedPlaybooks
                         val detail = when (pb) {
-                            PlaybookType.A_TREND -> "Searah H1/H4 EMA50/200 · pullback VWAP/OB · TTL 90m"
-                            PlaybookType.B_SWEEP -> "Sweep Asian H/L · ekor ≥40% + reclaim · TTL 60m"
-                            PlaybookType.C_MEAN_REV -> "Ranging bersih · |z_drift|≥max(1.8, P90) · deselerasi"
-                            PlaybookType.D_BREAKOUT -> "LDN–NY Overlap · V_ratio ≥1.25× + retest · TTL 120m"
+                            PlaybookType.A_TREND -> "Semua sesi aktif · searah HTF · pullback VWAP · TTL 90m"
+                            PlaybookType.B_SWEEP -> "Sweep 20-bar / Asian H-L · ekor ≥35% + reclaim · TTL 60m"
+                            PlaybookType.C_MEAN_REV -> "Ranging · |z_drift|≥max(1.6, 0.9×P90) · deselerasi"
+                            PlaybookType.D_BREAKOUT -> "London/Overlap/Transisi · V_ratio≥1.15× / fallback range"
                         }
                         Row(
                             modifier = Modifier

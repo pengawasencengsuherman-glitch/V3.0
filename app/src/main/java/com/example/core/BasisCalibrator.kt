@@ -4,12 +4,14 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.abs
 
 enum class SimpleActionVerdict(val headline: String, val badge: String) {
-    TRIPLE_BUY("BUY SUPER KUAT (3/3)", "3/3 SEPAKAT"),
-    TRIPLE_SELL("SELL SUPER KUAT (3/3)", "3/3 SEPAKAT"),
-    STRONG_BUY("BUY KUAT (2/3)", "2/3 SEARAH"),
-    STRONG_SELL("SELL KUAT (2/3)", "2/3 SEARAH"),
-    SINGLE_BUY("BUY (1/3 MESIN)", "MODERAT"),
-    SINGLE_SELL("SELL (1/3 MESIN)", "MODERAT"),
+    QUAD_BUY("BUY SEMPURNA (4/4)", "4/4 SEPAKAT"),
+    QUAD_SELL("SELL SEMPURNA (4/4)", "4/4 SEPAKAT"),
+    TRIPLE_BUY("BUY SUPER KUAT (3/4)", "3/4 SEPAKAT"),
+    TRIPLE_SELL("SELL SUPER KUAT (3/4)", "3/4 SEPAKAT"),
+    STRONG_BUY("BUY KUAT (2/4)", "2/4 SEARAH"),
+    STRONG_SELL("SELL KUAT (2/4)", "2/4 SEARAH"),
+    SINGLE_BUY("BUY (1/4 MESIN)", "MODERAT"),
+    SINGLE_SELL("SELL (1/4 MESIN)", "MODERAT"),
     AVOID_CONFLICT("HINDARI (KONFLIK)", "BERLAWANAN"),
     WAIT("TUNGGU", "BELUM AMAN")
 }
@@ -17,13 +19,13 @@ enum class SimpleActionVerdict(val headline: String, val badge: String) {
 @Immutable
 data class SimpleSignalCardState(
     val verdict: SimpleActionVerdict = SimpleActionVerdict.WAIT,
-    val oneLineReason: String = "Menunggu data live dan konfirmasi 3 mesin independen.",
+    val oneLineReason: String = "Menunggu data live dan konfirmasi 4 mesin independen.",
     val entryPrice: Double? = null,
     val stopLoss: Double? = null,
     val takeProfit: Double? = null,
     val safeLots: Double? = null,
     val netRr: Double? = null,
-    val checklistSummary: String = "ZF: — · APEX: — · STRAT: —"
+    val checklistSummary: String = "ZF:— · APEX:— · STRAT:— · PULSE:—"
 )
 
 /**
@@ -78,93 +80,113 @@ object BasisCalibrator {
         val main = snapshot.activeSignal
         val apex = snapshot.apexSignal
         val strat = snapshot.stratSignal
+        val pulse = snapshot.pulseSignal
         val conf = snapshot.confluence
 
         val zfSummary = main?.let { "ZF:${it.direction.label}" }
-            ?: if (!snapshot.gate.passed) "ZF:TAHAN" else "ZF:TUNGGU"
+            ?: if (!snapshot.gate.passed) "ZF:TAHAN" else "ZF:WAIT"
         val apexSummary = apex?.let {
-            if (it.isActionable) "APEX:${it.direction.label} ${it.convictionPct}%"
-            else "APEX:${it.convictionPct}%"
-        } ?: "APEX:—"
+            if (it.isActionable) "APX:${it.direction.label}" else "APX:${it.convictionPct}%"
+        } ?: "APX:—"
         val stratSummary = strat?.let {
-            if (it.isActionable) "STRAT:${it.direction.label} ${it.convictionPct}%"
-            else "STRAT:${it.convictionPct}%"
-        } ?: "STRAT:—"
-        val checkLine = "$zfSummary · $apexSummary · $stratSummary"
+            if (it.isActionable) "STR:${it.direction.label}" else "STR:${it.convictionPct}%"
+        } ?: "STR:—"
+        val pulseSummary = pulse?.let {
+            if (it.isActionable) "PLS:${it.direction.label}" else "PLS:${it.convictionPct}%"
+        } ?: "PLS:—"
+        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary"
+
+        // Pick best available execution levels in priority order: ZF -> APEX -> STRAT -> PULSE
+        val refEntry = main?.entryPrice
+            ?: apex?.takeIf { it.isActionable }?.entryPrice
+            ?: strat?.takeIf { it.isActionable }?.entryPrice
+            ?: pulse?.takeIf { it.isActionable }?.entryPrice
+        val refSl = main?.stopLoss
+            ?: apex?.takeIf { it.isActionable }?.stopLoss
+            ?: strat?.takeIf { it.isActionable }?.stopLoss
+            ?: pulse?.takeIf { it.isActionable }?.stopLoss
+        val refTp = main?.tp1Price
+            ?: apex?.takeIf { it.isActionable }?.tp1Price
+            ?: strat?.takeIf { it.isActionable }?.tp1Price
+            ?: pulse?.takeIf { it.isActionable }?.tp1Price
+        val refRr = main?.netRr
+            ?: apex?.takeIf { it.isActionable }?.netRr
+            ?: strat?.takeIf { it.isActionable }?.netRr
+            ?: pulse?.takeIf { it.isActionable }?.netRr
+        val refLots = main?.suggestedLots?.takeIf { it > 0.0 }
 
         return when {
-            conf.isTripleConfluence && main != null -> SimpleSignalCardState(
-                verdict = if (main.direction == SignalDirection.BUY) SimpleActionVerdict.TRIPLE_BUY else SimpleActionVerdict.TRIPLE_SELL,
-                oneLineReason = "SEMUA 3 MESIN INDEPENDEN SEPAKAT ${main.direction.label}! Konfluensi akurasi tertinggi.",
-                entryPrice = main.entryPrice,
-                stopLoss = main.stopLoss,
-                takeProfit = main.tp1Price,
-                safeLots = main.suggestedLots,
-                netRr = main.netRr,
+            conf.isQuadConfluence && conf.direction != null -> SimpleSignalCardState(
+                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.QUAD_BUY else SimpleActionVerdict.QUAD_SELL,
+                oneLineReason = "SEMUA 4 MESIN INDEPENDEN SEPAKAT ${conf.direction.label}! Konfluensi tertinggi.",
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
                 checklistSummary = checkLine
             )
-            conf.status == ConfluenceStatus.CONFLUENCE_BUY && main != null -> SimpleSignalCardState(
+            conf.isTripleConfluence && conf.direction != null -> SimpleSignalCardState(
+                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.TRIPLE_BUY else SimpleActionVerdict.TRIPLE_SELL,
+                oneLineReason = conf.summary,
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
+                checklistSummary = checkLine
+            )
+            conf.status == ConfluenceStatus.CONFLUENCE_BUY && refEntry != null -> SimpleSignalCardState(
                 verdict = SimpleActionVerdict.STRONG_BUY,
-                oneLineReason = "2 dari 3 mesin independen SEARAH BUY. Peluang konfluensi kuat.",
-                entryPrice = main.entryPrice,
-                stopLoss = main.stopLoss,
-                takeProfit = main.tp1Price,
-                safeLots = main.suggestedLots,
-                netRr = main.netRr,
+                oneLineReason = conf.summary,
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
                 checklistSummary = checkLine
             )
-            conf.status == ConfluenceStatus.CONFLUENCE_SELL && main != null -> SimpleSignalCardState(
+            conf.status == ConfluenceStatus.CONFLUENCE_SELL && refEntry != null -> SimpleSignalCardState(
                 verdict = SimpleActionVerdict.STRONG_SELL,
-                oneLineReason = "2 dari 3 mesin independen SEARAH SELL. Peluang konfluensi kuat.",
-                entryPrice = main.entryPrice,
-                stopLoss = main.stopLoss,
-                takeProfit = main.tp1Price,
-                safeLots = main.suggestedLots,
-                netRr = main.netRr,
+                oneLineReason = conf.summary,
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
                 checklistSummary = checkLine
             )
             conf.status == ConfluenceStatus.CONFLICT -> SimpleSignalCardState(
                 verdict = SimpleActionVerdict.AVOID_CONFLICT,
-                oneLineReason = "Ada mesin yang berbeda arah. Lebih aman jangan entry dulu.",
+                oneLineReason = conf.summary,
                 checklistSummary = checkLine
             )
             main != null -> SimpleSignalCardState(
                 verdict = if (main.direction == SignalDirection.BUY) SimpleActionVerdict.SINGLE_BUY else SimpleActionVerdict.SINGLE_SELL,
-                oneLineReason = "Baru ZF-Core aktif (gunakan setengah lot jika pendamping belum ikut searah).",
+                oneLineReason = "Baru ZF-Core aktif (gunakan setengah lot sampai mesin pendamping searah).",
                 entryPrice = main.entryPrice,
                 stopLoss = main.stopLoss,
                 takeProfit = main.tp1Price,
-                safeLots = main.suggestedLots,
+                safeLots = refLots,
                 netRr = main.netRr,
                 checklistSummary = checkLine
             )
-            conf.status == ConfluenceStatus.ALIGNED_BIAS_WAIT && conf.direction != null && apex != null && strat != null && apex.isActionable && strat.isActionable -> SimpleSignalCardState(
-                verdict = SimpleActionVerdict.WAIT,
-                oneLineReason = "APEX-Q & STRAT-X sudah sepakat ${conf.direction.label}! Menunggu trigger entry ZF-Core.",
-                entryPrice = apex.entryPrice,
-                stopLoss = apex.stopLoss,
-                takeProfit = apex.tp1Price,
-                netRr = apex.netRr,
-                checklistSummary = checkLine
-            )
-            apex != null && apex.isActionable -> SimpleSignalCardState(
-                verdict = SimpleActionVerdict.WAIT,
-                oneLineReason = "APEX-Q condong ${apex.direction.label} (${apex.convictionPct}%), tunggu konfirmasi ZF-Core / STRAT-X.",
-                entryPrice = apex.entryPrice,
-                stopLoss = apex.stopLoss,
-                takeProfit = apex.tp1Price,
-                netRr = apex.netRr,
-                checklistSummary = checkLine
-            )
-            strat != null && strat.isActionable -> SimpleSignalCardState(
-                verdict = SimpleActionVerdict.WAIT,
-                oneLineReason = "STRAT-X condong ${strat.direction.label} (${strat.convictionPct}%), tunggu konfirmasi ZF-Core / APEX-Q.",
-                entryPrice = strat.entryPrice,
-                stopLoss = strat.stopLoss,
-                takeProfit = strat.tp1Price,
-                netRr = strat.netRr,
-                checklistSummary = checkLine
-            )
+            refEntry != null -> {
+                val leadText = when {
+                    apex != null && apex.isActionable -> "APEX-Q condong ${apex.direction.label} (${apex.convictionPct}%)"
+                    strat != null && strat.isActionable -> "STRAT-X condong ${strat.direction.label} (${strat.convictionPct}%)"
+                    else -> "PULSE-V condong ${pulse?.direction?.label ?: ""} (${pulse?.convictionPct ?: 0}%)"
+                }
+                SimpleSignalCardState(
+                    verdict = SimpleActionVerdict.WAIT,
+                    oneLineReason = "$leadText. ${snapshot.zfDiagnosticNote}",
+                    entryPrice = refEntry,
+                    stopLoss = refSl,
+                    takeProfit = refTp,
+                    netRr = refRr,
+                    checklistSummary = checkLine
+                )
+            }
             !snapshot.gate.passed -> SimpleSignalCardState(
                 verdict = SimpleActionVerdict.WAIT,
                 oneLineReason = snapshot.gate.blockingReasons.firstOrNull() ?: "Filter keamanan menahan entry baru.",
@@ -172,7 +194,7 @@ object BasisCalibrator {
             )
             else -> SimpleSignalCardState(
                 verdict = SimpleActionVerdict.WAIT,
-                oneLineReason = "Pasar aman, belum ada setup harga yang memenuhi syarat akurasi.",
+                oneLineReason = snapshot.zfDiagnosticNote,
                 checklistSummary = checkLine
             )
         }

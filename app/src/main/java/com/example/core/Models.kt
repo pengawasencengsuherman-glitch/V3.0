@@ -91,7 +91,7 @@ enum class StressTier(val label: String, val riskCapPct: Double) {
 }
 
 enum class MarketRegime(val label: String, val shortLabel: String, val riskMultiplier: Double, val allowedPlaybooks: List<PlaybookType>) {
-    TRENDING("TRENDING BERSIH", "TREND", 1.00, listOf(PlaybookType.A_TREND, PlaybookType.D_BREAKOUT)),
+    TRENDING("TRENDING BERSIH", "TREND", 1.00, listOf(PlaybookType.A_TREND, PlaybookType.B_SWEEP, PlaybookType.D_BREAKOUT)),
     RANGING("RANGING BERSIH", "RANGE", 1.00, listOf(PlaybookType.B_SWEEP, PlaybookType.C_MEAN_REV)),
     CHOPPY("CHOPPY / WHIPSAW", "CHOPPY", 0.25, listOf(PlaybookType.B_SWEEP)),
     EARLY_EXPANSION("EARLY EXPANSION", "EXPAND", 0.50, listOf(PlaybookType.D_BREAKOUT)),
@@ -323,9 +323,11 @@ data class EngineSnapshot(
     val activeSignal: TradingSignal? = null,
     val apexSignal: ApexQuantSignal? = null,
     val stratSignal: StratStructSignal? = null,
+    val pulseSignal: PulseVolSignal? = null,
     val confluence: DualEngineComparison = DualEngineComparison(),
     val simpleVerdict: SimpleSignalCardState = SimpleSignalCardState(),
     val basisOffsetUsd: Double = 0.0,
+    val zfDiagnosticNote: String = "Memindai setup candle M15…",
     val nextHighImpactNews: EconomicEvent? = null,
     val minutesToNextNews: Double? = null,
     val economicEvents: List<EconomicEvent> = emptyList(),

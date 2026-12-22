@@ -116,4 +116,88 @@ class StratStructEngineTest {
         assertEquals(ConfluenceStatus.CONFLICT, conflict.status)
         assertFalse(conflict.isTripleConfluence)
     }
+
+    @Test
+    fun pulseEngine_detectsBullAndBearAndFourEngineQuadConfluence() {
+        val bullM15 = buildTrendCandles(45, 2900.0, 1.4)
+        val bullH1 = buildTrendCandles(28, 2880.0, 2.4)
+        val bullQuote = LiveQuote(
+            bid = bullM15.last().close,
+            ask = bullM15.last().close + 0.25,
+            quoteTimestampMs = bullM15.last().timestampMs,
+            receivedAtMs = bullM15.last().timestampMs,
+            source = FeedSource.SWISSQUOTE_BBO
+        )
+        val pulseBuy = com.example.core.PulseVolEngine.evaluate(1_000L, bullQuote, bullM15, bullH1)
+        assertNotNull(pulseBuy)
+        assertEquals(ApexDirection.BUY, pulseBuy!!.direction)
+        assertTrue(pulseBuy.isActionable)
+
+        val bearM15 = buildTrendCandles(45, 3000.0, -1.4)
+        val bearH1 = buildTrendCandles(28, 3020.0, -2.4)
+        val bearQuote = bullQuote.copy(bid = bearM15.last().close, ask = bearM15.last().close + 0.25)
+        val pulseSell = com.example.core.PulseVolEngine.evaluate(2_000L, bearQuote, bearM15, bearH1)
+        assertNotNull(pulseSell)
+        assertEquals(ApexDirection.SELL, pulseSell!!.direction)
+        assertTrue(pulseSell.isActionable)
+
+        val apexBuy = ApexQuantEngine.evaluate(1_000L, bullQuote, bullM15, bullH1)!!
+        val stratBuy = StratStructEngine.evaluate(1_000L, bullQuote, bullM15, bullH1)!!
+        val zfBuy = TradingSignal(
+            idempotencyKey = "ZF-A-4x",
+            timestampMs = 1_000L,
+            expiresAtMs = 500_000L,
+            playbook = PlaybookType.A_TREND,
+            direction = SignalDirection.BUY,
+            entryPrice = bullQuote.mid,
+            stopLoss = bullQuote.mid - 5.0,
+            tp1Price = bullQuote.mid + 9.0,
+            tp2Price = bullQuote.mid + 14.0,
+            netRr = 1.72,
+            grossRr = 1.80,
+            suggestedLots = 0.05,
+            riskPctUsed = 0.5,
+            atrM15 = 3.0,
+            spreadAtSignal = 0.25,
+            sRawAtSignal = 0.7,
+            sNormAtSignal = 0.35,
+            regime = MarketRegime.TRENDING,
+            session = MarketSession.LDN_NY_OVERLAP,
+            htfBias = "BULLISH",
+            smtState = SmtDivergenceState.NONE
+        )
+
+        val quad = DualEngineConfluence.compare(zfBuy, "BULLISH", apexBuy, stratBuy, pulseBuy)
+        assertTrue(quad.isQuadConfluence)
+        assertEquals(4, quad.agreementCount)
+        assertEquals(4, quad.totalEngines)
+        assertEquals(SimpleActionVerdict.QUAD_BUY, BasisCalibrator.buildSimpleVerdict(
+            EngineSnapshot(activeSignal = zfBuy, apexSignal = apexBuy, stratSignal = stratBuy, pulseSignal = pulseBuy, confluence = quad)
+        ).verdict)
+
+        // Companion-only 3/4 confluence when ZF has not fired yet must still trigger actionable verdict & notification key
+        val compOnly = DualEngineConfluence.compare(null, "BULLISH", apexBuy, stratBuy, pulseBuy)
+        assertEquals(ConfluenceStatus.CONFLUENCE_BUY, compOnly.status)
+        assertTrue(compOnly.isStrongConfluence)
+        assertTrue(compOnly.isTripleConfluence)
+        assertNotNull(compOnly.pairIdempotencyKey)
+        assertEquals(SimpleActionVerdict.TRIPLE_BUY, BasisCalibrator.buildSimpleVerdict(
+            EngineSnapshot(activeSignal = null, apexSignal = apexBuy, stratSignal = stratBuy, pulseSignal = pulseBuy, confluence = compOnly)
+        ).verdict)
+
+        // Dynamic stale-tick gate tolerance on 5s polling must NOT falsely lock out at 6.5s
+        val gate = com.example.core.ZfCoreEngine.evaluateExecutionGate(
+            spreadPrice = 0.25,
+            atrM5 = 2.5,
+            medianSpreadSameHour = 0.25,
+            session = MarketSession.LONDON_KILLZONE,
+            minutesToHighImpactNews = null,
+            staleTickSec = 6.5,
+            ntpDriftMs = 20L,
+            stress = com.example.core.StressMetrics(),
+            isWarmup = false,
+            pollingIntervalSec = 5
+        )
+        assertTrue("Gate should pass 6.5s tick age under 5s polling", gate.passed)
+    }
 }

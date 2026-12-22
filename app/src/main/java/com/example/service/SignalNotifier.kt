@@ -143,41 +143,56 @@ class SignalNotifier(private val context: Context) {
     }
 
     fun notifyDualConfluence(
-        mainSignal: TradingSignal,
+        mainSignal: TradingSignal?,
         companion: ApexQuantSignal?,
         thirdEngine: com.example.core.StratStructSignal?,
+        fourthEngine: com.example.core.PulseVolSignal?,
         comparison: DualEngineComparison
     ) {
         if (!canPostNotifications()) return
-        val dir = comparison.direction?.label ?: mainSignal.direction.label
-        val title = if (comparison.isTripleConfluence) {
-            "SUPER KUAT 3/3 SEARAH $dir · XAUUSD"
-        } else {
-            "KONFLUENSI ${comparison.agreementCount}/${comparison.totalEngines} SEARAH $dir · XAUUSD"
+        val dir = comparison.direction?.label ?: mainSignal?.direction?.label ?: companion?.direction?.label ?: thirdEngine?.direction?.label ?: fourthEngine?.direction?.label ?: return
+        val entry = mainSignal?.entryPrice
+            ?: companion?.takeIf { it.isActionable }?.entryPrice
+            ?: thirdEngine?.takeIf { it.isActionable }?.entryPrice
+            ?: fourthEngine?.takeIf { it.isActionable }?.entryPrice ?: return
+        val sl = mainSignal?.stopLoss
+            ?: companion?.takeIf { it.isActionable }?.stopLoss
+            ?: thirdEngine?.takeIf { it.isActionable }?.stopLoss
+            ?: fourthEngine?.takeIf { it.isActionable }?.stopLoss ?: return
+        val tp1 = mainSignal?.tp1Price
+            ?: companion?.takeIf { it.isActionable }?.tp1Price
+            ?: thirdEngine?.takeIf { it.isActionable }?.tp1Price
+            ?: fourthEngine?.takeIf { it.isActionable }?.tp1Price ?: return
+        val title = when {
+            comparison.isQuadConfluence -> "SEMPURNA 4/4 SEARAH $dir · XAUUSD"
+            comparison.isTripleConfluence -> "SUPER KUAT ${comparison.agreementCount}/${comparison.totalEngines} SEARAH $dir · XAUUSD"
+            else -> "KONFLUENSI ${comparison.agreementCount}/${comparison.totalEngines} SEARAH $dir · XAUUSD"
         }
         val parts = buildList {
-            add("ZF-Core ${mainSignal.direction.label} (${mainSignal.playbook.code})")
+            mainSignal?.let { add("ZF-Core ${it.direction.label} (${it.playbook.code})") }
             companion?.takeIf { it.isActionable }?.let { add("APEX-Q ${it.convictionPct}%") }
             thirdEngine?.takeIf { it.isActionable }?.let { add("STRAT-X ${it.convictionPct}%") }
+            fourthEngine?.takeIf { it.isActionable }?.let { add("PULSE-V ${it.convictionPct}%") }
         }.joinToString(" + ")
         val body = String.format(
             Locale.US,
             "%s | Entry %.2f · SL %.2f · TP1 %.2f",
             parts,
-            mainSignal.entryPrice,
-            mainSignal.stopLoss,
-            mainSignal.tp1Price
+            entry,
+            sl,
+            tp1
         )
+        val extra = if (mainSignal != null && mainSignal.suggestedLots > 0.0) {
+            "\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R"
+        } else {
+            "\nKonfluensi independen aktif — patuhi manajemen risiko dan SL wajib."
+        }
         val notif = NotificationCompat.Builder(context, CHANNEL_CONFLUENCE)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setColor(0xFFE5B54D.toInt())
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    "$body\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R"
-                )
-            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$body$extra"))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVibrate(longArrayOf(0, 220, 120, 220, 120, 400))
@@ -201,13 +216,13 @@ class SignalNotifier(private val context: Context) {
     }
 
     fun speakConfluence(
-        mainSignal: TradingSignal,
+        mainSignal: TradingSignal?,
         comparison: DualEngineComparison
     ) {
-        val dir = comparison.direction ?: mainSignal.direction
+        val dir = comparison.direction ?: mainSignal?.direction ?: return
         voiceSpeaker.speakConfluence(
             direction = dir,
-            playbookCode = mainSignal.playbook.code,
+            playbookCode = mainSignal?.playbook?.code ?: "pendamping",
             agreementCount = comparison.agreementCount,
             totalEngines = comparison.totalEngines
         )

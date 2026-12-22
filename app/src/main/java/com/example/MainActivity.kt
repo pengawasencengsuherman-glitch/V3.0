@@ -352,7 +352,7 @@ private fun TerminalTopBar(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (serviceEnabled) "v3.4 · 24/5 · 3 MESIN LIVE" else "v3.4 · MODE UI · 3 MESIN LIVE",
+                    text = if (serviceEnabled) "v3.5 · 24/5 · 4 MESIN LIVE" else "v3.5 · MODE UI · 4 MESIN LIVE",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSecondary
                 )

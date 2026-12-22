@@ -15,9 +15,9 @@ import kotlin.random.Random
  * single-law Inverse Volatility Parity risk sizing, 2x2 Regime Switcher with 3-bar hysteresis.
  */
 object ZfCoreEngine {
-    const val MAX_SPREAD_ATR_RATIO = 0.15
+    const val MAX_SPREAD_ATR_RATIO = 0.18
     const val MAX_SPREAD_MEDIAN_RATIO = 2.50
-    const val MAX_STALE_TICK_SEC = 5.0
+    const val MAX_STALE_TICK_SEC = 12.0
     const val MAX_NTP_DRIFT_MS = 250L
     const val MAX_HTTP_CLOCK_DRIFT_MS = 1200L
     const val MIN_NET_RR = 1.35
@@ -220,16 +220,18 @@ object ZfCoreEngine {
         staleTickSec: Double,
         ntpDriftMs: Long,
         stress: StressMetrics,
-        isWarmup: Boolean
+        isWarmup: Boolean,
+        pollingIntervalSec: Int = 3
     ): ExecutionGateResult {
         val safeAtrM5 = max(atrM5, 1e-6)
         val safeMedSpread = max(medianSpreadSameHour, 0.05)
+        val maxStaleAllowed = max(MAX_STALE_TICK_SEC, pollingIntervalSec * 2.5)
 
         val spreadAtrOk = spreadPrice <= MAX_SPREAD_ATR_RATIO * safeAtrM5
         val spreadMedOk = spreadPrice <= MAX_SPREAD_MEDIAN_RATIO * safeMedSpread
         val sessionOk = session != MarketSession.ROLLOVER_BLACKOUT && session != MarketSession.WEEKEND_STANDBY
         val newsOk = minutesToHighImpactNews == null || minutesToHighImpactNews > 30.0 || minutesToHighImpactNews < -20.0
-        val staleOk = staleTickSec.isFinite() && staleTickSec <= MAX_STALE_TICK_SEC
+        val staleOk = staleTickSec.isFinite() && staleTickSec <= maxStaleAllowed
         val ntpOk = abs(ntpDriftMs) <= MAX_HTTP_CLOCK_DRIFT_MS
         val stressOk = isWarmup || (stress.sRaw.isFinite() && stress.tier != StressTier.FRACTURE)
 
@@ -246,7 +248,7 @@ object ZfCoreEngine {
                 id = "spread_atr",
                 title = "Spread / ATR_M5(14)",
                 valueText = "%.1f%%".format((spreadPrice / safeAtrM5) * 100.0),
-                thresholdText = "≤ 15.0%",
+                thresholdText = "≤ 18.0%",
                 passed = spreadAtrOk
             ),
             GateCheckItem(
@@ -274,7 +276,7 @@ object ZfCoreEngine {
                 id = "stale_tick",
                 title = "Stale-Tick Heartbeat",
                 valueText = "%.1f dtk".format(staleTickSec),
-                thresholdText = "≤ 5.0 dtk",
+                thresholdText = "≤ %.1f dtk".format(maxStaleAllowed),
                 passed = staleOk
             ),
             GateCheckItem(
@@ -326,6 +328,11 @@ object ZfCoreEngine {
      * Fires ONLY when all Execution Realism Gates pass, market is ACTIVE, Net RR >= 1.35R,
      * and candle structure confirms trigger (never blindly chases spikes).
      */
+    data class PlaybookEvalResult(
+        val signal: TradingSignal?,
+        val diagnosticNote: String
+    )
+
     fun evaluatePlaybooks(
         nowMs: Long,
         quote: LiveQuote,
@@ -338,9 +345,32 @@ object ZfCoreEngine {
         smt: SmtDivergenceState,
         gate: ExecutionGateResult,
         config: EngineConfig
-    ): TradingSignal? {
-        if (!gate.passed || candlesM15.size < 25) return null
-        if (stress.tier == StressTier.FRACTURE || !indicators.atrM15.isFinite() || indicators.atrM15 <= 0.0 || !quote.mid.isFinite()) return null
+    ): TradingSignal? = evaluatePlaybooksWithReason(
+        nowMs, quote, candlesM15, indicators, stress, momentum, regime, session, smt, gate, config
+    ).signal
+
+    fun evaluatePlaybooksWithReason(
+        nowMs: Long,
+        quote: LiveQuote,
+        candlesM15: List<Candle>,
+        indicators: IndicatorSnapshot,
+        stress: StressMetrics,
+        momentum: MomentumState,
+        regime: MarketRegime,
+        session: MarketSession,
+        smt: SmtDivergenceState,
+        gate: ExecutionGateResult,
+        config: EngineConfig
+    ): PlaybookEvalResult {
+        if (!gate.passed) {
+            return PlaybookEvalResult(null, gate.blockingReasons.firstOrNull() ?: "Gate proteksi menahan entry.")
+        }
+        if (candlesM15.size < 25) {
+            return PlaybookEvalResult(null, "Menunggu minimal 25 candle M15 tertutup (${candlesM15.size}/25).")
+        }
+        if (stress.tier == StressTier.FRACTURE || !indicators.atrM15.isFinite() || indicators.atrM15 <= 0.0 || !quote.mid.isFinite()) {
+            return PlaybookEvalResult(null, "Stres ekstrem / ATR belum siap.")
+        }
 
         val last = candlesM15.last()
         val prev = candlesM15[candlesM15.size - 2]
@@ -359,26 +389,36 @@ object ZfCoreEngine {
         if (smt != SmtDivergenceState.NONE && smt != SmtDivergenceState.UNAVAILABLE) {
             riskPct *= 0.50
         }
-        if (riskPct <= 0.01) return null
+        if (riskPct <= 0.01) {
+            return PlaybookEvalResult(null, "Risk cap 0% pada tier stres ${stress.tier.label}.")
+        }
 
         val totalCostPerOz = quote.spreadPrice + config.slippageBufferUsd +
             (config.commissionRtPerLot / max(config.contractSizeOz, 1.0))
 
-        // Anti-chasing guard (audit fix): block late entries when live price already ran > 0.65 ATR beyond closed bar
-        if (abs(entry - last.close) > 0.65 * atr) {
-            return null
+        // Anti-chasing guard (closed M15 bar can be up to 15m old -> 1.15 ATR catches parabolic spikes without choking trends)
+        val chaseDistAtr = abs(entry - last.close) / atr
+        if (chaseDistAtr > 1.15) {
+            return PlaybookEvalResult(
+                null,
+                "Anti-kejar harga aktif: harga live berjarak ${"%.2f".format(chaseDistAtr)}× ATR dari close M15."
+            )
         }
 
-        // Playbook B — Liquidity Sweep (Asian H/L or recent 20-bar swing with wick >= 40%)
-        if (PlaybookType.B_SWEEP in regime.allowedPlaybooks) {
-            val swingHigh = max(indicators.asianHigh, candlesM15.dropLast(1).takeLast(20).maxOf { it.high })
-            val swingLow = min(indicators.asianLow, candlesM15.dropLast(1).takeLast(20).minOf { it.low })
+        // Track last soft rejection reason so user always sees why ZF-Core waited
+        var lastSoftReason = "Belum ada trigger PB A/B/C/D pada bar M15 ini (HTF ${indicators.htfBias}, Rezim ${regime.shortLabel})."
 
-            // Require genuine liquidity sweep + rejection wick >= 42% + body close back inside level
-            val sweptHigh = last.high >= swingHigh && last.close < swingHigh && (upperWick / range) >= 0.42 &&
-                indicators.rsi14 >= 52.0
-            val sweptLow = last.low <= swingLow && last.close > swingLow && (lowerWick / range) >= 0.42 &&
-                indicators.rsi14 <= 48.0
+        // Playbook B — Liquidity Sweep (recent 20-bar high/low or Asian H/L, wick >= 35%)
+        if (PlaybookType.B_SWEEP in regime.allowedPlaybooks) {
+            val recentHigh = candlesM15.dropLast(1).takeLast(20).maxOf { it.high }
+            val recentLow = candlesM15.dropLast(1).takeLast(20).minOf { it.low }
+            val swingHigh = if (indicators.asianHigh > 0 && regime == MarketRegime.RANGING) max(indicators.asianHigh, recentHigh) else recentHigh
+            val swingLow = if (indicators.asianLow > 0 && regime == MarketRegime.RANGING) min(indicators.asianLow, recentLow) else recentLow
+
+            val sweptHigh = last.high >= swingHigh && last.close < swingHigh && (upperWick / range) >= 0.35 &&
+                indicators.rsi14 >= 50.0
+            val sweptLow = last.low <= swingLow && last.close > swingLow && (lowerWick / range) >= 0.35 &&
+                indicators.rsi14 <= 50.0
 
             if (sweptHigh || sweptLow) {
                 val dir = if (sweptLow) SignalDirection.BUY else SignalDirection.SELL
@@ -394,45 +434,47 @@ object ZfCoreEngine {
                     min(vwap, entry - 1.55 * slDist)
                 }
                 val tp2 = if (dir == SignalDirection.BUY) entry + 2.4 * slDist else entry - 2.4 * slDist
-                return buildVerifiedSignal(
+                val sig = buildVerifiedSignal(
                     nowMs, last.timestampMs, PlaybookType.B_SWEEP, dir, entry, sl, tp1, tp2,
                     totalCostPerOz, riskPct, atr, quote, stress, regime, session, indicators.htfBias, smt, config,
-                    "Sweep likuiditas + reclaim dengan ekor ${(max(upperWick, lowerWick) / range * 100).toInt()}% (≥40%)."
+                    "Sweep likuiditas + reclaim dengan ekor ${(max(upperWick, lowerWick) / range * 100).toInt()}% (≥35%)."
                 )
+                if (sig != null) return PlaybookEvalResult(sig, "Playbook B aktif.")
+                lastSoftReason = "Setup Sweep (PB B) terdeteksi, namun Net RR < 1.35R."
             }
         }
 
-        // Playbook C — Mean Reversion (RANGING only, adaptive |z_drift| >= max(1.8, P90_ranging))
+        // Playbook C — Mean Reversion (RANGING only, adaptive |z_drift| >= max(1.6, z90 * 0.9))
         if (regime == MarketRegime.RANGING && PlaybookType.C_MEAN_REV in regime.allowedPlaybooks) {
-            val zThresh = max(1.8, indicators.zDriftHistory90thRanging)
+            val zThresh = max(1.6, indicators.zDriftHistory90thRanging * 0.90)
             val stretchedUp = stress.zDrift >= zThresh && last.close < indicators.bbUpper && prev.high >= indicators.bbUpper
             val stretchedDn = stress.zDrift <= -zThresh && last.close > indicators.bbLower && prev.low <= indicators.bbLower
+            val strongRejection = (stretchedUp && isBearClose) || (stretchedDn && isBullClose)
 
-            if ((stretchedUp || stretchedDn) && momentum.isDecelerating) {
+            if ((stretchedUp || stretchedDn) && (momentum.isDecelerating || strongRejection)) {
                 val dir = if (stretchedDn) SignalDirection.BUY else SignalDirection.SELL
                 val slDist = max(1.0 * atr, abs(entry - vwap) * 0.55)
                 val sl = if (dir == SignalDirection.BUY) entry - slDist else entry + slDist
-                val tp1 = vwap
-                val tp2 = if (dir == SignalDirection.BUY) vwap + 0.5 * atr else vwap - 0.5 * atr
-                return buildVerifiedSignal(
+                val tp1 = if (dir == SignalDirection.BUY) max(vwap, entry + 1.50 * slDist) else min(vwap, entry - 1.50 * slDist)
+                val tp2 = if (dir == SignalDirection.BUY) tp1 + 0.8 * atr else tp1 - 0.8 * atr
+                val sig = buildVerifiedSignal(
                     nowMs, last.timestampMs, PlaybookType.C_MEAN_REV, dir, entry, sl, tp1, tp2,
                     totalCostPerOz, riskPct, atr, quote, stress, regime, session, indicators.htfBias, smt, config,
-                    "Mean reversion adaptif |z_drift|=${"%.2f".format(abs(stress.zDrift))} ≥ ${"%.2f".format(zThresh)} + deselerasi momentum."
+                    "Mean reversion adaptif |z_drift|=${"%.2f".format(abs(stress.zDrift))} ≥ ${"%.2f".format(zThresh)}."
                 )
+                if (sig != null) return PlaybookEvalResult(sig, "Playbook C aktif.")
+                lastSoftReason = "Setup Mean Reversion (PB C) terdeteksi, namun Net RR < 1.35R."
             }
         }
 
-        // Playbook A — Trend Continuation (pullback near VWAP/EMA aligned with HTF)
-        if (PlaybookType.A_TREND in regime.allowedPlaybooks &&
-            (session == MarketSession.LONDON_KILLZONE || session == MarketSession.LDN_NY_OVERLAP)
-        ) {
-            // Sharpened Trend Continuation: require VWAP pullback + body impulse + RSI confirming momentum
+        // Playbook A — Trend Continuation (active across London, Overlap, Inter-Session, NY Late, and clean Asia)
+        if (PlaybookType.A_TREND in regime.allowedPlaybooks && session.isTradable) {
             val bullAligned = indicators.htfBias == "BULLISH" && isBullClose &&
-                last.low <= vwap + 0.35 * atr && last.close > vwap && body >= 0.35 * atr &&
-                indicators.rsi14 in 45.0..72.0
+                last.low <= vwap + 0.55 * atr && last.close > vwap && body >= 0.25 * atr &&
+                indicators.rsi14 in 42.0..74.0
             val bearAligned = indicators.htfBias == "BEARISH" && isBearClose &&
-                last.high >= vwap - 0.35 * atr && last.close < vwap && body >= 0.35 * atr &&
-                indicators.rsi14 in 28.0..55.0
+                last.high >= vwap - 0.55 * atr && last.close < vwap && body >= 0.25 * atr &&
+                indicators.rsi14 in 26.0..58.0
 
             if (bullAligned || bearAligned) {
                 val dir = if (bullAligned) SignalDirection.BUY else SignalDirection.SELL
@@ -444,26 +486,31 @@ object ZfCoreEngine {
                 val slDist = abs(entry - sl)
                 val tp1 = if (dir == SignalDirection.BUY) entry + 1.60 * slDist else entry - 1.60 * slDist
                 val tp2 = if (dir == SignalDirection.BUY) entry + 2.60 * slDist else entry - 2.60 * slDist
-                return buildVerifiedSignal(
+                val sig = buildVerifiedSignal(
                     nowMs, last.timestampMs, PlaybookType.A_TREND, dir, entry, sl, tp1, tp2,
                     totalCostPerOz, riskPct, atr, quote, stress, regime, session, indicators.htfBias, smt, config,
-                    "Pullback terkonfirmasi ke P_anchor/VWAP searah tren H1/H4 (${indicators.htfBias})."
+                    "Pullback terkonfirmasi ke P_anchor/VWAP searah tren H1 (${indicators.htfBias})."
                 )
+                if (sig != null) return PlaybookEvalResult(sig, "Playbook A aktif.")
+                lastSoftReason = "Setup Tren (PB A) terdeteksi, namun Net RR < 1.35R."
             }
         }
 
-        // Playbook D — Breakout & Retest (LDN-NY Overlap only, V_ratio >= 1.25)
+        // Playbook D — Breakout & Retest (London, Overlap, Inter-Session; range fallback if volume feed is 0)
+        val hasVolumeExpansion = stress.vRatio >= 1.15 || (indicators.medianVolumeSameHour <= 1.0 && range >= 1.10 * atr)
         if (PlaybookType.D_BREAKOUT in regime.allowedPlaybooks &&
-            session == MarketSession.LDN_NY_OVERLAP &&
-            stress.vRatio >= 1.25
+            (session == MarketSession.LONDON_KILLZONE ||
+                session == MarketSession.LDN_NY_OVERLAP ||
+                session == MarketSession.INTER_SESSION) &&
+            hasVolumeExpansion
         ) {
             val box = candlesM15.dropLast(2).takeLast(12)
             val boxHigh = box.maxOf { it.high }
             val boxLow = box.minOf { it.low }
             val boxHeight = max(boxHigh - boxLow, atr)
 
-            val bullRetest = prev.close > boxHigh && last.low <= boxHigh + 0.25 * atr && last.close > boxHigh && isBullClose
-            val bearRetest = prev.close < boxLow && last.high >= boxLow - 0.25 * atr && last.close < boxLow && isBearClose
+            val bullRetest = (prev.close > boxHigh || last.close > boxHigh) && last.low <= boxHigh + 0.35 * atr && isBullClose
+            val bearRetest = (prev.close < boxLow || last.close < boxLow) && last.high >= boxLow - 0.35 * atr && isBearClose
 
             if (bullRetest || bearRetest) {
                 val dir = if (bullRetest) SignalDirection.BUY else SignalDirection.SELL
@@ -471,15 +518,17 @@ object ZfCoreEngine {
                 val sl = if (dir == SignalDirection.BUY) entry - slDist else entry + slDist
                 val tp1 = if (dir == SignalDirection.BUY) entry + max(1.55 * slDist, boxHeight * 0.85) else entry - max(1.55 * slDist, boxHeight * 0.85)
                 val tp2 = if (dir == SignalDirection.BUY) entry + max(2.2 * slDist, boxHeight) else entry - max(2.2 * slDist, boxHeight)
-                return buildVerifiedSignal(
+                val sig = buildVerifiedSignal(
                     nowMs, last.timestampMs, PlaybookType.D_BREAKOUT, dir, entry, sl, tp1, tp2,
                     totalCostPerOz, riskPct, atr, quote, stress, regime, session, indicators.htfBias, smt, config,
-                    "Breakout & retest terkonfirmasi dengan V_ratio=${"%.2f".format(stress.vRatio)}× (≥1.25×)."
+                    "Breakout & retest terkonfirmasi (V_ratio=${"%.2f".format(stress.vRatio)}×, range=${"%.2f".format(range / atr)}× ATR)."
                 )
+                if (sig != null) return PlaybookEvalResult(sig, "Playbook D aktif.")
+                lastSoftReason = "Setup Breakout (PB D) terdeteksi, namun Net RR < 1.35R."
             }
         }
 
-        return null
+        return PlaybookEvalResult(null, lastSoftReason)
     }
 
     private fun buildVerifiedSignal(
@@ -508,7 +557,6 @@ object ZfCoreEngine {
         if (slDist <= 0.10) return null
 
         val grossRr = tp1Dist / slDist
-        // Subtract round-turn cost (spread + slippage + commission + triple swap guard)
         val swapBuffer = if (MarketSessionClock.isWednesdayTripleSwap(nowMs)) 0.15 else 0.05
         val netTpDist = tp1Dist - totalCostPerOz - swapBuffer
         val netSlDist = slDist + totalCostPerOz
@@ -528,7 +576,12 @@ object ZfCoreEngine {
             minLot = config.minLot,
             openCorrelatedRiskPct = config.openCorrelatedRiskPct
         )
-        if (lotResult.isSkippedBelowMinLot) return null
+        // Publish technical signal even on small equity ($500-$1500) with safeLots=0.00 + explicit Cent/Micro warning
+        val finalRationale = if (lotResult.isSkippedBelowMinLot) {
+            "$rationale  ⚠️ Lot ideal (${"%.4f".format(lotResult.rawLots)}) < ${config.minLot}: gunakan akun Cent/Mikro atau tambah modal."
+        } else {
+            rationale
+        }
 
         val idem = Indicators.sha256Short("XAUUSD|M15|$barTimestampMs|${playbook.code}|${direction.name}")
 
@@ -555,7 +608,7 @@ object ZfCoreEngine {
             htfBias = htfBias,
             smtState = smt,
             status = SignalStatus.ACTIVE,
-            rationale = rationale
+            rationale = finalRationale
         )
     }
 

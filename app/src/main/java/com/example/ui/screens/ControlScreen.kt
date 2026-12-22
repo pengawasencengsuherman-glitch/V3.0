@@ -18,12 +18,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -140,7 +147,7 @@ fun ControlScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
                     title = "Suara Sinyal Searah (BUY / SELL)",
-                    subtitle = "Pengumuman suara otomatis saat 2/3 atau 3/3 mesin valid searah (offline, tanpa API key).",
+                    subtitle = "Pengumuman suara otomatis saat 2/4, 3/4, atau 4/4 mesin valid searah (offline, tanpa API key).",
                     checked = config.voiceAlertOnConfluence,
                     testTag = "voice_alert_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(voiceAlertOnConfluence = enabled) } }
@@ -211,6 +218,9 @@ fun ControlScreen(
                         onUpdateConfig { it.copy(brokerPreset = "STANDARD", commissionRtPerLot = 0.0, slippageBufferUsd = 0.35) }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                BatteryOptimizationRow()
             }
         }
 
@@ -517,5 +527,78 @@ private fun DrawdownRow(
             color = barColor,
             trackColor = CyanDim
         )
+    }
+}
+
+@Composable
+private fun BatteryOptimizationRow() {
+    val context = LocalContext.current
+    val isIgnoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    } else true
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("battery_opt_row"),
+        shape = RoundedCornerShape(10.dp),
+        color = if (isIgnoring) EmeraldDim.copy(alpha = 0.45f) else AmberDim.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, if (isIgnoring) EmeraldBuy.copy(alpha = 0.55f) else AmberGate.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    try {
+                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(fallback) }
+                    }
+                }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = Icons.Rounded.BatteryChargingFull,
+                    contentDescription = null,
+                    tint = if (isIgnoring) EmeraldBuy else AmberGate,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = if (isIgnoring) "Tetap ON Saat Layar Mati: AKTIF" else "Optimasi Baterai Masih Membatasi",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isIgnoring) EmeraldBuy else AmberGate,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isIgnoring) {
+                            "WakeLock + Auto-Restart aktif 24/5 walau layar dikunci atau aplikasi digeser."
+                        } else {
+                            "Ketuk untuk pilih 'Jangan Optimalkan' agar sinyal tetap jalan saat layar mati."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            StatusPill(
+                text = if (isIgnoring) "AMAN" else "ATUR",
+                color = if (isIgnoring) EmeraldBuy else AmberGate,
+                bgColor = if (isIgnoring) EmeraldDim else AmberDim
+            )
+        }
     }
 }
