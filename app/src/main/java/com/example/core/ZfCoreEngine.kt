@@ -363,13 +363,21 @@ object ZfCoreEngine {
         val totalCostPerOz = quote.spreadPrice + config.slippageBufferUsd +
             (config.commissionRtPerLot / max(config.contractSizeOz, 1.0))
 
+        // Anti-chasing guard (audit fix): block late entries when live price already ran > 0.65 ATR beyond closed bar
+        if (abs(entry - last.close) > 0.65 * atr) {
+            return null
+        }
+
         // Playbook B — Liquidity Sweep (Asian H/L or recent 20-bar swing with wick >= 40%)
         if (PlaybookType.B_SWEEP in regime.allowedPlaybooks) {
             val swingHigh = max(indicators.asianHigh, candlesM15.dropLast(1).takeLast(20).maxOf { it.high })
             val swingLow = min(indicators.asianLow, candlesM15.dropLast(1).takeLast(20).minOf { it.low })
 
-            val sweptHigh = last.high >= swingHigh && last.close < swingHigh && (upperWick / range) >= 0.40
-            val sweptLow = last.low <= swingLow && last.close > swingLow && (lowerWick / range) >= 0.40
+            // Require genuine liquidity sweep + rejection wick >= 42% + body close back inside level
+            val sweptHigh = last.high >= swingHigh && last.close < swingHigh && (upperWick / range) >= 0.42 &&
+                indicators.rsi14 >= 52.0
+            val sweptLow = last.low <= swingLow && last.close > swingLow && (lowerWick / range) >= 0.42 &&
+                indicators.rsi14 <= 48.0
 
             if (sweptHigh || sweptLow) {
                 val dir = if (sweptLow) SignalDirection.BUY else SignalDirection.SELL
@@ -417,10 +425,13 @@ object ZfCoreEngine {
         if (PlaybookType.A_TREND in regime.allowedPlaybooks &&
             (session == MarketSession.LONDON_KILLZONE || session == MarketSession.LDN_NY_OVERLAP)
         ) {
+            // Sharpened Trend Continuation: require VWAP pullback + body impulse + RSI confirming momentum
             val bullAligned = indicators.htfBias == "BULLISH" && isBullClose &&
-                last.low <= vwap + 0.35 * atr && last.close > vwap && body >= 0.35 * atr
+                last.low <= vwap + 0.35 * atr && last.close > vwap && body >= 0.35 * atr &&
+                indicators.rsi14 in 45.0..72.0
             val bearAligned = indicators.htfBias == "BEARISH" && isBearClose &&
-                last.high >= vwap - 0.35 * atr && last.close < vwap && body >= 0.35 * atr
+                last.high >= vwap - 0.35 * atr && last.close < vwap && body >= 0.35 * atr &&
+                indicators.rsi14 in 28.0..55.0
 
             if (bullAligned || bearAligned) {
                 val dir = if (bullAligned) SignalDirection.BUY else SignalDirection.SELL

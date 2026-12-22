@@ -49,7 +49,7 @@ class ApexAndConfluenceTest {
         assertNotNull(sig)
         assertEquals(ApexDirection.BUY, sig!!.direction)
         assertTrue(sig.isActionable)
-        assertTrue(sig.convictionPct >= 62)
+        assertTrue(sig.convictionPct >= 68)
         assertTrue(sig.tp1Price > sig.entryPrice)
         assertTrue(sig.stopLoss < sig.entryPrice)
     }

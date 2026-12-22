@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.core.ApexQuantEngine
 import com.example.core.AuditLogItem
+import com.example.core.BasisCalibrator
 import com.example.core.Candle
 import com.example.core.ChartTimeframe
 import com.example.core.DualEngineConfluence
@@ -79,6 +80,8 @@ class ZuhriRepository(
     private var activeRegime: MarketRegime = MarketRegime.TRANSITION
     private var stableBarsAfterCooldown: Int = 0
     private var lastNotifiedConfluenceKey: String? = null
+    private val rollingSpreadSamples = ArrayDeque<Double>()
+    private val rangingZDriftSamples = ArrayDeque<Double>()
     private var currentConfig: EngineConfig = EngineConfig()
 
     private var lastOhlcvSyncMs = 0L
@@ -253,6 +256,11 @@ class ZuhriRepository(
             }
         }
 
+        if (!fetched.isEstimatedSpread && fetched.spreadPrice in 0.01..5.0) {
+            rollingSpreadSamples.addLast(fetched.spreadPrice)
+            while (rollingSpreadSamples.size > 120) rollingSpreadSamples.removeFirst()
+        }
+
         lastConfirmedQuote = fetched
         _snapshot.update {
             it.copy(
@@ -322,17 +330,30 @@ class ZuhriRepository(
         val config = currentConfig
 
         val session = MarketSessionClock.currentSession(nowMs)
-        val atrM5 = if (m5.size >= 15) Indicators.wilderAtr(m5, 14) else max(Indicators.wilderAtr(m15, 14) * 0.55, 1.5)
-        val atrM15 = if (m15.size >= 15) Indicators.wilderAtr(m15, 14) else 3.0
-        val adx14 = if (m15.size >= 30) Indicators.wilderAdx(m15, 14) else 20.0
-        val closesM15 = m15.map { it.close }
+
+        // AUDIT FIX #1: Calibrate futures/proxy candles (GC=F/PAXG) onto live Spot XAUUSD price scale!
+        val calM5 = BasisCalibrator.alignToSpot(m5, quote)
+        val calM15 = BasisCalibrator.alignToSpot(m15, quote)
+        val calH1 = BasisCalibrator.alignToSpot(h1, quote)
+        val alignedM5 = calM5.candles
+        val alignedM15 = calM15.candles
+        val alignedH1 = calH1.candles
+
+        // AUDIT FIX #2 & #3: Evaluate structural triggers & volume ratio ONLY on closed M15 bars (zero repainting!)
+        val closedM15 = BasisCalibrator.closedBarsOnly(alignedM15, 15 * 60_000L, nowMs)
+        val evalM15 = if (closedM15.size >= 25) closedM15 else alignedM15
+
+        val atrM5 = if (alignedM5.size >= 15) Indicators.wilderAtr(alignedM5, 14) else max(Indicators.wilderAtr(evalM15, 14) * 0.55, 1.5)
+        val atrM15 = if (evalM15.size >= 15) Indicators.wilderAtr(evalM15, 14) else 3.0
+        val adx14 = if (evalM15.size >= 30) Indicators.wilderAdx(evalM15, 14) else 20.0
+        val closesM15 = evalM15.map { it.close }
         val er14 = Indicators.kaufmanEr(closesM15, 14)
         val rsi14 = Indicators.rsi14(closesM15, 14)
         val bb = Indicators.bollingerBands(closesM15, 20, 2.0)
-        val vwapSeries = Indicators.sessionVwapSeries(m15)
+        val vwapSeries = Indicators.sessionVwapSeries(evalM15)
         val vwap = vwapSeries.lastOrNull() ?: quote?.mid ?: closesM15.lastOrNull() ?: 0.0
 
-        val closesH1 = h1.map { it.close }
+        val closesH1 = alignedH1.map { it.close }
         val ema50Htf = if (closesH1.size >= 20) Indicators.emaLast(closesH1, 50) else vwap
         val ema200Htf = if (closesH1.size >= 60) Indicators.emaLast(closesH1, 200) else ema50Htf
         val htfBias = when {
@@ -341,17 +362,26 @@ class ZuhriRepository(
             else -> "NETRAL"
         }
 
-        val (asianHigh, asianLow) = Indicators.asianSessionRange(m15)
-        val medVol = if (m15.isNotEmpty()) {
-            Indicators.medianVolumeSameHour(m15, m15.last().timestampMs, 20)
+        val (asianHigh, asianLow) = Indicators.asianSessionRange(evalM15)
+        val medVol = if (evalM15.isNotEmpty()) {
+            Indicators.medianVolumeSameHour(evalM15, evalM15.last().timestampMs, 20)
         } else 100.0
-        val currentVol = m15.lastOrNull()?.volume ?: medVol
+        // Closed bar volume avoids V_ratio collapsing to ~0.10 at minute 1 of a forming candle
+        val currentVol = evalM15.lastOrNull()?.volume ?: medVol
 
-        val medSpread = when (config.brokerPreset) {
+        // AUDIT FIX #4: Use actual rolling live spread median when >= 20 real BBO samples collected
+        val medSpread = if (rollingSpreadSamples.size >= 20) {
+            Indicators.median(rollingSpreadSamples.toList()).coerceIn(0.08, 1.50)
+        } else when (config.brokerPreset) {
             "ECN_RAW" -> 0.22
             "STANDARD" -> 0.35
             else -> 0.25
         }
+
+        // AUDIT FIX #5: Dynamic adaptive P90(|z_drift|) for Playbook C in Ranging mode
+        val dynamicRangingZ90 = if (rangingZDriftSamples.size >= 15) {
+            max(1.8, Indicators.percentile(rangingZDriftSamples.toList(), 90.0))
+        } else 1.9
 
         val indicators = IndicatorSnapshot(
             pAnchorVwap = vwap,
@@ -371,7 +401,7 @@ class ZuhriRepository(
             medianSpreadSameHour = medSpread,
             medianVolumeSameHour = medVol,
             currentVolumeM15 = currentVol,
-            zDriftHistory90thRanging = 1.9
+            zDriftHistory90thRanging = dynamicRangingZ90
         )
 
         val pMarket = quote?.mid ?: closesM15.lastOrNull() ?: vwap
@@ -432,6 +462,12 @@ class ZuhriRepository(
                 }
             }
 
+            // Track dynamic ranging z_drift samples
+            if (activeRegime == MarketRegime.RANGING && stress.zDrift.isFinite()) {
+                rangingZDriftSamples.addLast(abs(stress.zDrift))
+                while (rangingZDriftSamples.size > 120) rangingZDriftSamples.removeFirst()
+            }
+
             // Track cooldown unlock 3 stable bars
             if (stress.sRaw < stress.p50 && (quote?.spreadPrice ?: 0.0) <= 0.15 * atrM5) {
                 stableBarsAfterCooldown++
@@ -485,7 +521,7 @@ class ZuhriRepository(
             val candidate = ZfCoreEngine.evaluatePlaybooks(
                 nowMs = nowMs,
                 quote = quote,
-                candlesM15 = m15,
+                candlesM15 = evalM15,
                 indicators = indicators,
                 stress = stress,
                 momentum = momentum,
@@ -513,12 +549,12 @@ class ZuhriRepository(
             }
         }
 
-        // Independent Companion Engine (APEX-Q V1) — zero influence from ZF-Core V3.0
+        // Independent Companion Engine (APEX-Q V1) — evaluates closed Spot-calibrated bars independently
         val apexSignal = ApexQuantEngine.evaluate(
             nowMs = nowMs,
             quote = quote,
-            candlesM15 = m15,
-            candlesH1 = h1
+            candlesM15 = evalM15,
+            candlesH1 = alignedH1
         )
 
         // Compare Main (ZF-Core V3.0) vs Companion (APEX-Q V1)
@@ -542,7 +578,7 @@ class ZuhriRepository(
             }
         }
 
-        val updated = curr.copy(
+        val updatedPre = curr.copy(
             indicators = indicators,
             stress = stress,
             momentum = momentum,
@@ -555,6 +591,7 @@ class ZuhriRepository(
             activeSignal = activeSig,
             apexSignal = apexSignal,
             confluence = confluence,
+            basisOffsetUsd = calM15.offsetUsd,
             nextHighImpactNews = upcomingHigh,
             minutesToNextNews = minsToNews,
             feedHealthList = marketClient.getHealthSnapshot(),
@@ -564,6 +601,7 @@ class ZuhriRepository(
             stableBarsSinceCooldown = stableBarsAfterCooldown,
             lastUpdatedMs = nowMs
         )
+        val updated = updatedPre.copy(simpleVerdict = BasisCalibrator.buildSimpleVerdict(updatedPre))
         _snapshot.value = updated
 
         if (config.serviceEnabled) {

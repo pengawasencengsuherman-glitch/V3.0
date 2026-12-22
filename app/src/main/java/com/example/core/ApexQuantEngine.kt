@@ -63,7 +63,8 @@ object ApexQuantEngine {
     private const val HMA_PERIOD = 16
     private const val LINREG_PERIOD = 20
     private const val DONCHIAN_PERIOD = 20
-    private const val ACTIONABLE_CONVICTION_THRESHOLD = 62
+    private const val ACTIONABLE_CONVICTION_THRESHOLD = 68
+    private const val MIN_AGREEING_FACTORS = 3
 
     fun evaluate(
         nowMs: Long,
@@ -185,10 +186,24 @@ object ApexQuantEngine {
             else -> ApexDirection.NEUTRAL
         }
 
+        val bullCount = factors.count { it.vote > 0 }
+        val bearCount = factors.count { it.vote < 0 }
+
+        // Dead-market compression filter: avoid noisy signals when recent ATR is < 0.04% of spot price
+        val isMarketAlive = entry <= 0.0 || (atr10 / entry) >= 0.0004
+        val agreeingFactors = when (direction) {
+            ApexDirection.BUY -> bullCount
+            ApexDirection.SELL -> bearCount
+            ApexDirection.NEUTRAL -> 0
+        }
+
         // Convert directional conviction into 0..100 integer scale
         val r2Bonus = if (linR2 >= 0.50 && direction != ApexDirection.NEUTRAL) 8.0 else 0.0
         val convictionPct = ((absScore * 100.0) + r2Bonus).roundToInt().coerceIn(0, 100)
-        val isActionable = direction != ApexDirection.NEUTRAL && convictionPct >= ACTIONABLE_CONVICTION_THRESHOLD
+        val isActionable = isMarketAlive &&
+            direction != ApexDirection.NEUTRAL &&
+            agreeingFactors >= MIN_AGREEING_FACTORS &&
+            convictionPct >= ACTIONABLE_CONVICTION_THRESHOLD
 
         // Independent SL / TP geometry anchored to Supertrend line + ATR(10)*1.6
         val slDist = max(atr10 * 1.6, abs(entry - stM15.bandPrice).coerceIn(atr10 * 1.0, atr10 * 2.8))
@@ -199,12 +214,11 @@ object ApexQuantEngine {
         }
         val netRr = max(0.0, (abs(tp1 - entry) - spread) / max(abs(entry - sl) + spread, 0.1))
 
-        val bullCount = factors.count { it.vote > 0 }
-        val bearCount = factors.count { it.vote < 0 }
-        val summary = when (direction) {
-            ApexDirection.BUY -> "APEX-Q condong BUY ($bullCount/5 faktor bullish, keyakinan $convictionPct%)."
-            ApexDirection.SELL -> "APEX-Q condong SELL ($bearCount/5 faktor bearish, keyakinan $convictionPct%)."
-            ApexDirection.NEUTRAL -> "APEX-Q netral ($bullCount bull vs $bearCount bear) — tunggu dominasi arah."
+        val summary = when {
+            !isMarketAlive -> "Volatilitas terlalu sepi — APEX-Q menahan sinyal agar terhindar dari noise."
+            direction == ApexDirection.BUY -> "APEX-Q condong BUY ($bullCount/5 faktor bullish, keyakinan $convictionPct%)."
+            direction == ApexDirection.SELL -> "APEX-Q condong SELL ($bearCount/5 faktor bearish, keyakinan $convictionPct%)."
+            else -> "APEX-Q netral ($bullCount bull vs $bearCount bear) — tunggu dominasi arah."
         }
 
         val idemHash = Indicators.sha256Short("APEXQ|${lastBar.timestampMs}|${direction.name}")

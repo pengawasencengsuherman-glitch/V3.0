@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -20,8 +21,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TrendingDown
@@ -37,6 +43,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,12 +55,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.BasisCalibrator
 import com.example.core.ChartTimeframe
 import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
 import com.example.core.SignalDirection
 import com.example.core.SignalStatus
+import com.example.core.SimpleActionVerdict
+import com.example.core.SimpleSignalCardState
 import com.example.core.SmtDivergenceState
 import com.example.core.TradingSignal
 import com.example.ui.components.LiveCandlestickChart
@@ -109,10 +122,13 @@ fun LiveScreen(
     )
 
     val (stateFg, stateBg) = systemStateColors(snapshot.systemState)
-    val candles = when (selectedTimeframe) {
+    val rawCandles = when (selectedTimeframe) {
         ChartTimeframe.M5 -> snapshot.candlesM5
         ChartTimeframe.M15 -> snapshot.candlesM15
         ChartTimeframe.H1 -> snapshot.candlesH1
+    }
+    val candles = remember(rawCandles, quote?.mid) {
+        BasisCalibrator.alignToSpot(rawCandles, quote).candles
     }
 
     LazyColumn(
@@ -284,6 +300,14 @@ fun LiveScreen(
             }
         }
 
+        // 1b. 1-Second Simple Action Verdict Card ("AKSI SEKARANG")
+        item {
+            SimpleVerdictCard(
+                state = snapshot.simpleVerdict,
+                basisOffsetUsd = snapshot.basisOffsetUsd
+            )
+        }
+
         // 2. Active Signal OR Confluence Guard Card
         item {
             val sig = snapshot.activeSignal
@@ -325,10 +349,15 @@ fun LiveScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = InkSecondary
                         )
+                        val basisNote = if (kotlin.math.abs(snapshot.basisOffsetUsd) > 0.05) {
+                            String.format(Locale.US, " · Basis %+.2f", snapshot.basisOffsetUsd)
+                        } else ""
                         Text(
-                            text = "Sumber OHLCV: ${snapshot.ohlcvSource.displayName}",
+                            text = "Sumber OHLCV: ${snapshot.ohlcvSource.displayName}$basisNote",
                             style = MaterialTheme.typography.labelSmall,
-                            color = InkTertiary
+                            color = InkTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -806,3 +835,211 @@ private fun DualEngineConfluenceCard(
     }
 }
 
+@Composable
+private fun SimpleVerdictCard(
+    state: SimpleSignalCardState,
+    basisOffsetUsd: Double
+) {
+    var showGuide by rememberSaveable { mutableStateOf(false) }
+
+    val (accent, accentBg, icon) = when (state.verdict) {
+        SimpleActionVerdict.STRONG_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
+        SimpleActionVerdict.STRONG_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
+        SimpleActionVerdict.SINGLE_BUY -> Triple(EmeraldBuy, EmeraldDim.copy(alpha = 0.65f), Icons.Rounded.TrendingUp)
+        SimpleActionVerdict.SINGLE_SELL -> Triple(CrimsonSell, CrimsonDim.copy(alpha = 0.65f), Icons.Rounded.TrendingDown)
+        SimpleActionVerdict.AVOID_CONFLICT -> Triple(AmberGate, AmberDim, Icons.Rounded.Block)
+        SimpleActionVerdict.WAIT -> Triple(BullionGold, GoldContainer.copy(alpha = 0.7f), Icons.Rounded.HourglassTop)
+    }
+
+    val isStrong = state.verdict == SimpleActionVerdict.STRONG_BUY || state.verdict == SimpleActionVerdict.STRONG_SELL
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("simple_verdict_card"),
+        shape = RoundedCornerShape(16.dp),
+        color = accentBg.copy(alpha = if (isStrong) 0.72f else 0.42f),
+        border = BorderStroke(if (isStrong) 2.dp else 1.2.dp, accent.copy(alpha = if (isStrong) 1f else 0.7f))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "AKSI SEKARANG",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+                StatusPill(
+                    text = state.verdict.badge,
+                    color = accent,
+                    bgColor = VoidObsidian.copy(alpha = 0.55f),
+                    showDot = isStrong
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = state.verdict.headline,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.verdict.headline,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = state.checklistSummary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = state.oneLineReason,
+                style = MaterialTheme.typography.bodyMedium,
+                color = InkPrimary
+            )
+
+            if (state.entryPrice != null && state.stopLoss != null && state.takeProfit != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MetricCell(
+                        label = "ENTRY",
+                        value = String.format(Locale.US, "%.2f", state.entryPrice),
+                        modifier = Modifier.weight(1f),
+                        valueColor = InkPrimary
+                    )
+                    MetricCell(
+                        label = "SL WAJIB",
+                        value = String.format(Locale.US, "%.2f", state.stopLoss),
+                        modifier = Modifier.weight(1f),
+                        valueColor = CrimsonSell
+                    )
+                    MetricCell(
+                        label = "TP1",
+                        value = String.format(Locale.US, "%.2f", state.takeProfit),
+                        modifier = Modifier.weight(1f),
+                        valueColor = EmeraldBuy
+                    )
+                    MetricCell(
+                        label = if (state.safeLots != null) "LOT" else "RR",
+                        value = state.safeLots?.let { String.format(Locale.US, "%.2f", it) }
+                            ?: state.netRr?.let { String.format(Locale.US, "%.2fR", it) } ?: "—",
+                        modifier = Modifier.weight(0.9f),
+                        valueColor = IceCyan
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showGuide = !showGuide }
+                    .padding(horizontal = 4.dp)
+                    .testTag("simple_guide_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.HelpOutline,
+                        contentDescription = null,
+                        tint = ChampagneGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Cara baca cepat (3 langkah)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ChampagneGold
+                    )
+                }
+                Icon(
+                    imageVector = if (showGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (showGuide) "Tutup panduan" else "Buka panduan",
+                    tint = ChampagneGold
+                )
+            }
+
+            AnimatedVisibility(visible = showGuide) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(VoidObsidian.copy(alpha = 0.55f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GuideStepRow("1", "Lihat Judul Utama", "BUY/SELL KUAT (2/2) = kedua mesin sepakat (terbaik). 1/2 MESIN = pakai setengah lot. TUNGGU / KONFLIK = jangan entry.")
+                    GuideStepRow("2", "Pasang 3 Angka Wajib", "Salin ENTRY, SL WAJIB, dan TP1. Saat TP1 tercapai, ambil 50% profit lalu geser SL ke BE (modal aman).")
+                    GuideStepRow("3", "Patuhi LOT & Kalibrasi", "Pakai angka LOT agar risiko tetap terkendali. Harga candle sudah dikalibrasi otomatis ke Spot (${if (kotlin.math.abs(basisOffsetUsd) > 0.05) String.format(Locale.US, "%+.2f", basisOffsetUsd) else "$0.00"}).")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStepRow(step: String, title: String, desc: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(GoldContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = step,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                color = BullionGold,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = InkPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSecondary
+            )
+        }
+    }
+}

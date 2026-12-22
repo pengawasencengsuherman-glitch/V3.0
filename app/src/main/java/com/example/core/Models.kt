@@ -322,6 +322,8 @@ data class EngineSnapshot(
     val activeSignal: TradingSignal? = null,
     val apexSignal: ApexQuantSignal? = null,
     val confluence: DualEngineComparison = DualEngineComparison(),
+    val simpleVerdict: SimpleSignalCardState = SimpleSignalCardState(),
+    val basisOffsetUsd: Double = 0.0,
     val nextHighImpactNews: EconomicEvent? = null,
     val minutesToNextNews: Double? = null,
     val economicEvents: List<EconomicEvent> = emptyList(),

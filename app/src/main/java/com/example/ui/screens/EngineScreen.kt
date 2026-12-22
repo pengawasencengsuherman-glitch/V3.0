@@ -359,6 +359,31 @@ fun EngineScreen(snapshot: EngineSnapshot) {
                         color = InkPrimary
                     )
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ElevatedGraphite)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Kalibrasi Basis OHLCV → Spot",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSecondary
+                    )
+                    val basisStr = if (kotlin.math.abs(snapshot.basisOffsetUsd) > 0.01) {
+                        String.format(Locale.US, "%+.2f USD", snapshot.basisOffsetUsd)
+                    } else "$0.00 (selaras)"
+                    Text(
+                        text = basisStr,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                        color = if (kotlin.math.abs(snapshot.basisOffsetUsd) > 0.05) BullionGold else EmeraldBuy,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     snapshot.feedHealthList.forEach { fh ->
