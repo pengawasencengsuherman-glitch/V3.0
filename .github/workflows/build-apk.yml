@@ -91,13 +91,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3 — Latest APK
+          name: Zuhri XAU V3.4 — Latest APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** di bawah tanpa perlu ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - Mesin Utama: **ZF-Core V3.0**
-            - Pendamping 1: **APEX-Q V1** (Tren & Orderflow)
-            - Pendamping 2: **STRAT-X V1** (Struktur BOS, Ichimoku, MACD, Stochastic)
-            - Notifikasi + **Suara BUY/SELL Otomatis** saat 2/3 atau 3/3 mesin searah
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.4, build 4) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - Mesin Utama: **ZF-Core V3.0** + Pendamping 1: **APEX-Q V1** + Pendamping 2: **STRAT-X V1**
+            - **Anti-Lag 24/5**: Loop harga live dipisah total dari OHLCV/Makro paralel + Android 15+ safe `onTimeout`
+            - **Anti-Ngaco**: Kalibrasi basis `GC=F` → Spot, *closed-bar* anti-repaint, filter jam server (median HTTP Date), dedup/sanitasi candle
+            - **Suara BUY/SELL + Alert TP1/SL Otomatis** (offline tanpa API key)
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

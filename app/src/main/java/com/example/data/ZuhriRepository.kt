@@ -33,6 +33,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +45,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -60,6 +64,8 @@ class ZuhriRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var engineJob: Job? = null
+    private var slowSyncJob: Job? = null
+    private val recomputeMutex = Mutex()
     private val isBootstrapping = AtomicBoolean(false)
 
     private val _snapshot = MutableStateFlow(EngineSnapshot())
@@ -81,6 +87,10 @@ class ZuhriRepository(
     private var activeRegime: MarketRegime = MarketRegime.TRANSITION
     private var stableBarsAfterCooldown: Int = 0
     private var lastNotifiedConfluenceKey: String? = null
+    private var lastMilestoneTp1Key: String? = null
+    private var lastMilestoneSlKey: String? = null
+    private var lastStatusNotifMs: Long = 0L
+    private var lastStatusStateKey: String = ""
     private val rollingSpreadSamples = ArrayDeque<Double>()
     private val rangingZDriftSamples = ArrayDeque<Double>()
     private var currentConfig: EngineConfig = EngineConfig()
@@ -101,9 +111,12 @@ class ZuhriRepository(
     }
 
     fun startEngineLoop() {
-        if (engineJob?.isActive == true) return
+        if (engineJob?.isActive == true && slowSyncJob?.isActive == true) return
+        stopEngineLoop()
+
+        // Fast decoupled live quote loop (never blocked by slow Yahoo/Calendar timeouts!)
         engineJob = scope.launch {
-            logAudit("INFO", "Engine 24/5 Aktif", "Memulai polling adaptif sumber gratis tanpa API key.")
+            logAudit("INFO", "Engine 24/5 Aktif", "Loop harga live terpisah dari sync OHLCV/Makro (anti-lag).")
             refreshAllNow()
 
             while (isActive) {
@@ -118,7 +131,22 @@ class ZuhriRepository(
                 try {
                     settingsStore.checkAndRollDailyKey(MarketSessionClock.nyDayKey(now))
                     tickQuote()
+                    recomputeEngineState(System.currentTimeMillis())
+                } catch (e: Exception) {
+                    _snapshot.update { it.copy(lastError = e.message ?: "Gangguan feed harga") }
+                }
 
+                delay(pollMs)
+            }
+        }
+
+        // Independent background slow-sync loop for parallel OHLCV, Macro, and Calendar
+        slowSyncJob = scope.launch {
+            delay(4_000L) // give initial refreshAllNow() time to finish first
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val session = MarketSessionClock.currentSession(now)
+                try {
                     val ohlcvInterval = if (session == MarketSession.WEEKEND_STANDBY) 300_000L else 60_000L
                     if (now - lastOhlcvSyncMs >= ohlcvInterval) {
                         refreshOhlcv()
@@ -129,13 +157,13 @@ class ZuhriRepository(
                     if (now - lastCalendarSyncMs >= 15 * 60_000L) {
                         refreshCalendar()
                     }
-
-                    recomputeEngineState(now)
+                    if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS) {
+                        bootstrapWarmupVault()
+                    }
                 } catch (e: Exception) {
-                    _snapshot.update { it.copy(lastError = e.message ?: "Gangguan sinkronisasi") }
+                    _snapshot.update { it.copy(lastError = e.message ?: "Gangguan sinkronisasi candle") }
                 }
-
-                delay(pollMs)
+                delay(15_000L)
             }
         }
     }
@@ -143,16 +171,24 @@ class ZuhriRepository(
     fun stopEngineLoop() {
         engineJob?.cancel()
         engineJob = null
+        slowSyncJob?.cancel()
+        slowSyncJob = null
     }
 
     suspend fun refreshAllNow() {
         _snapshot.update { it.copy(isSyncing = true, lastError = null) }
         try {
             loadVaultHistory()
-            tickQuote()
-            refreshOhlcv()
-            refreshMacro()
-            refreshCalendar()
+            coroutineScope {
+                val qDef = async { tickQuote() }
+                val cDef = async { refreshOhlcv() }
+                val mDef = async { refreshMacro() }
+                val calDef = async { refreshCalendar() }
+                qDef.await()
+                cDef.await()
+                mDef.await()
+                calDef.await()
+            }
             if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS) {
                 bootstrapWarmupVault()
             }
@@ -273,10 +309,13 @@ class ZuhriRepository(
         }
     }
 
-    private suspend fun refreshOhlcv() {
-        val m5Res = marketClient.fetchGoldCandles(ChartTimeframe.M5)
-        val m15Res = marketClient.fetchGoldCandles(ChartTimeframe.M15)
-        val h1Res = marketClient.fetchGoldCandles(ChartTimeframe.H1)
+    private suspend fun refreshOhlcv() = coroutineScope {
+        val m5Def = async { marketClient.fetchGoldCandles(ChartTimeframe.M5) }
+        val m15Def = async { marketClient.fetchGoldCandles(ChartTimeframe.M15) }
+        val h1Def = async { marketClient.fetchGoldCandles(ChartTimeframe.H1) }
+        val m5Res = m5Def.await()
+        val m15Res = m15Def.await()
+        val h1Res = h1Def.await()
         lastOhlcvSyncMs = System.currentTimeMillis()
 
         _snapshot.update { curr ->
@@ -289,10 +328,13 @@ class ZuhriRepository(
         }
     }
 
-    private suspend fun refreshMacro() {
-        val dxy = marketClient.fetchYahooSymbol("DX-Y.NYB", "15m", "2d")
-        val xag = marketClient.fetchYahooSymbol("SI=F", "15m", "1d")
-        val tnx = marketClient.fetchYahooSymbol("^TNX", "1d", "5d")
+    private suspend fun refreshMacro() = coroutineScope {
+        val dxyDef = async { marketClient.fetchYahooSymbol("DX-Y.NYB", "15m", "2d") }
+        val xagDef = async { marketClient.fetchYahooSymbol("SI=F", "15m", "1d") }
+        val tnxDef = async { marketClient.fetchYahooSymbol("^TNX", "1d", "5d") }
+        val dxy = dxyDef.await()
+        val xag = xagDef.await()
+        val tnx = tnxDef.await()
         lastMacroSyncMs = System.currentTimeMillis()
 
         _snapshot.update { curr ->
@@ -322,7 +364,7 @@ class ZuhriRepository(
         }
     }
 
-    private suspend fun recomputeEngineState(nowMs: Long) {
+    private suspend fun recomputeEngineState(nowMs: Long) = recomputeMutex.withLock {
         val curr = _snapshot.value
         val quote = curr.quote
         val m5 = curr.candlesM5
@@ -418,9 +460,9 @@ class ZuhriRepository(
 
         val momentum = ZfCoreEngine.computeMomentumState(closesM15)
 
-        // 2x2 Regime Switcher with 3-bar hysteresis on new M15 bars
+        // 2x2 Regime Switcher with 3-bar hysteresis on new CLOSED M15 bars (zero forming-bar noise!)
         val rawRegime = ZfCoreEngine.classifyRegime2x2(adx14, er14)
-        val lastBarTs = m15.lastOrNull()?.timestampMs ?: 0L
+        val lastBarTs = evalM15.lastOrNull()?.timestampMs ?: 0L
         val isNewM15Bar = lastBarTs > 0L && lastBarTs != lastEvaluatedM15BarTs
 
         if (isNewM15Bar) {
@@ -618,7 +660,41 @@ class ZuhriRepository(
         val updated = updatedPre.copy(simpleVerdict = BasisCalibrator.buildSimpleVerdict(updatedPre))
         _snapshot.value = updated
 
-        if (config.serviceEnabled) {
+        // Real-time TP1 / SL Hit alert (non-destructive: notifies & speaks without silently altering broker balance)
+        if (activeSig != null && quote != null) {
+            val isBuy = activeSig.direction == com.example.core.SignalDirection.BUY
+            val hitTp1 = if (isBuy) quote.mid >= activeSig.tp1Price else quote.mid <= activeSig.tp1Price
+            val hitSl = if (isBuy) quote.mid <= activeSig.stopLoss else quote.mid >= activeSig.stopLoss
+            if (hitTp1 && activeSig.idempotencyKey != lastMilestoneTp1Key) {
+                lastMilestoneTp1Key = activeSig.idempotencyKey
+                val msg = "TP1 ${"%.2f".format(activeSig.tp1Price)} tersentuh! Ambil 50% profit & geser SL ke BE."
+                logAudit("SIGNAL", "TP1 TERCAPAI · ${activeSig.direction.label}", msg)
+                if (config.notifyOnSignal) notifier.notifyTradeMilestone("TP1 Tercapai · Geser SL ke BE", msg)
+                if (config.voiceAlertOnConfluence) {
+                    notifier.speakTradeMilestone(
+                        "Target TP1 tercapai. Ambil sebagian profit dan geser stop loss ke titik modal.",
+                        "Take profit one reached. Move stop loss to breakeven."
+                    )
+                }
+            } else if (hitSl && activeSig.idempotencyKey != lastMilestoneSlKey) {
+                lastMilestoneSlKey = activeSig.idempotencyKey
+                val msg = "Harga ${"%.2f".format(quote.mid)} menyentuh area SL ${"%.2f".format(activeSig.stopLoss)}."
+                logAudit("GATE", "Area SL Tersentuh · ${activeSig.direction.label}", msg)
+                if (config.notifyOnSignal) notifier.notifyTradeMilestone("Area Stop Loss Tersentuh", msg)
+                if (config.voiceAlertOnConfluence) {
+                    notifier.speakTradeMilestone(
+                        "Peringatan. Harga menyentuh area stop loss.",
+                        "Warning. Price touched stop loss zone."
+                    )
+                }
+            }
+        }
+
+        // Throttle status bar notification (every 10s or immediately on state/signal/confluence change)
+        val statusStateKey = "${updated.systemState}|${updated.activeSignal?.idempotencyKey}|${updated.confluence.status}|${updated.confluence.agreementCount}"
+        if (config.serviceEnabled && (nowMs - lastStatusNotifMs >= 10_000L || statusStateKey != lastStatusStateKey)) {
+            lastStatusNotifMs = nowMs
+            lastStatusStateKey = statusStateKey
             notifier.updateStatus(updated)
         }
     }

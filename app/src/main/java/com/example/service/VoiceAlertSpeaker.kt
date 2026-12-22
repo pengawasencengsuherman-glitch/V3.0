@@ -102,6 +102,10 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
         enqueueSpeech(idText, enText, UTTERANCE_TEST)
     }
 
+    fun speakTradeMilestone(idText: String, enText: String) {
+        enqueueSpeech(idText, enText, "zuhri_trade_milestone")
+    }
+
     @Synchronized
     private fun enqueueSpeech(idText: String, enText: String, utteranceId: String) {
         ensureInitialized()

@@ -61,5 +61,12 @@ class ZuhriSignalService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val app = application as ZuhriApp
+        app.repository.stopEngineLoop()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }

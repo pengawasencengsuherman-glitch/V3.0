@@ -19,6 +19,7 @@ object ZfCoreEngine {
     const val MAX_SPREAD_MEDIAN_RATIO = 2.50
     const val MAX_STALE_TICK_SEC = 5.0
     const val MAX_NTP_DRIFT_MS = 250L
+    const val MAX_HTTP_CLOCK_DRIFT_MS = 1200L
     const val MIN_NET_RR = 1.35
     const val MAX_CORR_EXPOSURE_PCT = 1.50
     const val MIN_WARMUP_SESSIONS = 60
@@ -228,9 +229,9 @@ object ZfCoreEngine {
         val spreadMedOk = spreadPrice <= MAX_SPREAD_MEDIAN_RATIO * safeMedSpread
         val sessionOk = session != MarketSession.ROLLOVER_BLACKOUT && session != MarketSession.WEEKEND_STANDBY
         val newsOk = minutesToHighImpactNews == null || minutesToHighImpactNews > 30.0 || minutesToHighImpactNews < -20.0
-        val staleOk = staleTickSec <= MAX_STALE_TICK_SEC
-        val ntpOk = abs(ntpDriftMs) <= MAX_NTP_DRIFT_MS
-        val stressOk = isWarmup || stress.tier != StressTier.FRACTURE
+        val staleOk = staleTickSec.isFinite() && staleTickSec <= MAX_STALE_TICK_SEC
+        val ntpOk = abs(ntpDriftMs) <= MAX_HTTP_CLOCK_DRIFT_MS
+        val stressOk = isWarmup || (stress.sRaw.isFinite() && stress.tier != StressTier.FRACTURE)
 
         val items = listOf(
             GateCheckItem(
@@ -278,9 +279,9 @@ object ZfCoreEngine {
             ),
             GateCheckItem(
                 id = "ntp_drift",
-                title = "NTP Clock Drift",
+                title = "Sinkronisasi Waktu Server",
                 valueText = "$ntpDriftMs ms",
-                thresholdText = "≤ 250 ms",
+                thresholdText = "≤ 1200 ms",
                 passed = ntpOk
             )
         )
@@ -339,7 +340,7 @@ object ZfCoreEngine {
         config: EngineConfig
     ): TradingSignal? {
         if (!gate.passed || candlesM15.size < 25) return null
-        if (stress.tier == StressTier.FRACTURE || indicators.atrM15 <= 0.0) return null
+        if (stress.tier == StressTier.FRACTURE || !indicators.atrM15.isFinite() || indicators.atrM15 <= 0.0 || !quote.mid.isFinite()) return null
 
         val last = candlesM15.last()
         val prev = candlesM15[candlesM15.size - 2]

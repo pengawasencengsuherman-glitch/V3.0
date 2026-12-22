@@ -129,7 +129,8 @@ fun LiveCandlestickChart(
                         .fillMaxSize()
                         .pointerInput(visibleCandles.size) {
                             detectTapGestures { offset ->
-                                val idx = ((offset.x / size.width) * visibleCandles.size)
+                                val plotW = (size.width - 58.dp.toPx()).coerceAtLeast(10f)
+                                val idx = ((offset.x / plotW) * visibleCandles.size)
                                     .toInt()
                                     .coerceIn(0, visibleCandles.lastIndex)
                                 selectedIdx = idx
@@ -140,7 +141,8 @@ fun LiveCandlestickChart(
                                 onDragEnd = { selectedIdx = -1 },
                                 onDragCancel = { selectedIdx = -1 }
                             ) { change, _ ->
-                                val idx = ((change.position.x / size.width) * visibleCandles.size)
+                                val plotW = (size.width - 58.dp.toPx()).coerceAtLeast(10f)
+                                val idx = ((change.position.x / plotW) * visibleCandles.size)
                                     .toInt()
                                     .coerceIn(0, visibleCandles.lastIndex)
                                 selectedIdx = idx

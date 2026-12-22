@@ -31,6 +31,7 @@ class FreeMarketClient {
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .writeTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
         .retryOnConnectionFailure(true)
         .build()
@@ -38,9 +39,10 @@ class FreeMarketClient {
     private val healthMap = ConcurrentHashMap<String, FeedSourceHealth>()
     private val backoffUntilMap = ConcurrentHashMap<String, Long>()
     private val failureCountMap = ConcurrentHashMap<String, Int>()
+    private val clockDriftSamples = ArrayDeque<Long>()
 
     @Volatile
-    var lastClockDriftMs: Long = 18L
+    var lastClockDriftMs: Long = 0L
         private set
 
     init {
@@ -116,8 +118,15 @@ class FreeMarketClient {
             val serverDateHeader = response.header("Date")
             val serverEpoch = serverDateHeader?.let { parseHttpDate(it) }
             if (serverEpoch != null) {
-                val estimatedServerNow = serverEpoch + (latency / 2L)
-                lastClockDriftMs = (end - estimatedServerNow).coerceIn(-5000L, 5000L)
+                // HTTP Date headers truncate to whole seconds (0..999ms). Center around +500ms and smooth with 5-sample median.
+                val estimatedServerMidSec = serverEpoch + 500L + (latency / 2L)
+                val rawDrift = (end - estimatedServerMidSec).coerceIn(-5000L, 5000L)
+                synchronized(clockDriftSamples) {
+                    clockDriftSamples.addLast(rawDrift)
+                    while (clockDriftSamples.size > 5) clockDriftSamples.removeFirst()
+                    val sorted = clockDriftSamples.sorted()
+                    lastClockDriftMs = sorted[sorted.size / 2]
+                }
             }
             if (!response.isSuccessful) {
                 throw IllegalStateException("HTTP ${response.code}")
@@ -310,13 +319,12 @@ class FreeMarketClient {
                 }
             }
 
-            // Failover: Binance PAXGUSDT klines
+            // Failover: Binance PAXGUSDT klines (keep PAXG spot BBO active flag untouched)
             try {
                 val url = "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${timeframe.binanceInterval}&limit=160"
-                val (body, latency, _) = executeGet(url)
+                val (body, _, _) = executeGet(url)
                 val candles = parseBinanceKlines(body)
                 if (candles.size >= 10) {
-                    markSuccess("PAXG_BBO", latency, isActive = true)
                     return@withContext candles to FeedSource.BINANCE_PAXG
                 }
             } catch (_: Exception) {
@@ -327,17 +335,21 @@ class FreeMarketClient {
 
     /** Fetches 60 days of 15m GC=F candles to bootstrap Active Memory S_raw history cleanly. */
     suspend fun fetchWarmupHistory(): List<Candle> = withContext(Dispatchers.IO) {
-        try {
-            val url = "https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?interval=15m&range=60d"
-            val (body, latency, _) = executeGet(url)
-            val candles = parseYahooCandles(body)
-            if (candles.isNotEmpty()) {
-                markSuccess("YAHOO_GCF", latency, isActive = true)
+        val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
+        for (host in hosts) {
+            try {
+                val url = "https://$host/v8/finance/chart/GC%3DF?interval=15m&range=60d"
+                val (body, latency, _) = executeGet(url)
+                val candles = parseYahooCandles(body)
+                if (candles.isNotEmpty()) {
+                    markSuccess("YAHOO_GCF", latency, isActive = true)
+                    return@withContext candles
+                }
+            } catch (_: Exception) {
+                // try secondary Yahoo host
             }
-            candles
-        } catch (_: Exception) {
-            emptyList()
         }
+        emptyList()
     }
 
     /** Fetches macro proxy quote & optional candle series (DXY, XAGUSD, US10Y). */
@@ -348,31 +360,35 @@ class FreeMarketClient {
     ): Pair<Double, Pair<Double, List<Candle>>>? = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         if (!shouldTry("YAHOO_MACRO", now)) return@withContext null
-        try {
-            val encoded = java.net.URLEncoder.encode(symbol, "UTF-8")
-            val url = "https://query1.finance.yahoo.com/v8/finance/chart/$encoded?interval=$interval&range=$range"
-            val (body, latency, _) = executeGet(url)
-            val root = JSONObject(body)
-            val chart = root.getJSONObject("chart")
-            val resultArr = chart.optJSONArray("result") ?: return@withContext null
-            if (resultArr.length() == 0) return@withContext null
-            val result = resultArr.getJSONObject(0)
-            val meta = result.getJSONObject("meta")
-            val price = meta.optDouble("regularMarketPrice", Double.NaN)
-            val prevClose = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", price))
-            val changePct = if (prevClose.isFinite() && abs(prevClose) > 1e-6) {
-                ((price - prevClose) / prevClose) * 100.0
-            } else 0.0
-            val candles = parseYahooCandlesFromResult(result)
-            if (price.isFinite()) {
-                markSuccess("YAHOO_MACRO", latency, isActive = true)
-                return@withContext price to (changePct to candles)
+        val encoded = java.net.URLEncoder.encode(symbol, "UTF-8")
+        val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
+        for (host in hosts) {
+            try {
+                val url = "https://$host/v8/finance/chart/$encoded?interval=$interval&range=$range"
+                val (body, latency, _) = executeGet(url)
+                val root = JSONObject(body)
+                val chart = root.getJSONObject("chart")
+                val resultArr = chart.optJSONArray("result") ?: continue
+                if (resultArr.length() == 0) continue
+                val result = resultArr.getJSONObject(0)
+                val meta = result.getJSONObject("meta")
+                val price = meta.optDouble("regularMarketPrice", Double.NaN)
+                val prevClose = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", price))
+                val changePct = if (prevClose.isFinite() && abs(prevClose) > 1e-6) {
+                    ((price - prevClose) / prevClose) * 100.0
+                } else 0.0
+                val candles = parseYahooCandlesFromResult(result)
+                if (price.isFinite()) {
+                    markSuccess("YAHOO_MACRO", latency, isActive = true)
+                    return@withContext price to (changePct to candles)
+                }
+            } catch (e: Exception) {
+                if (host == hosts.last()) {
+                    markFailure("YAHOO_MACRO", e.message ?: "Macro error")
+                }
             }
-            null
-        } catch (e: Exception) {
-            markFailure("YAHOO_MACRO", e.message ?: "Macro error")
-            null
         }
+        null
     }
 
     /** Fetches this week's free ForexFactory/FairEconomy economic calendar JSON. */
@@ -441,10 +457,12 @@ class FreeMarketClient {
             val c = closes.optDouble(i)
             val v = if (volumes != null && !volumes.isNull(i)) volumes.optDouble(i, 0.0) else 0.0
             if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && c > 0.0) {
-                out.add(Candle(tsSec * 1000L, o, h, l, c, v.coerceAtLeast(0.0)))
+                val safeHigh = maxOf(h, o, c)
+                val safeLow = minOf(l, o, c)
+                out.add(Candle(tsSec * 1000L, o, safeHigh, safeLow, c, v.coerceAtLeast(0.0)))
             }
         }
-        return out
+        return out.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
     }
 
     private fun parseBinanceKlines(body: String): List<Candle> {
@@ -458,9 +476,13 @@ class FreeMarketClient {
             val l = row.getString(3).toDoubleOrNull() ?: continue
             val c = row.getString(4).toDoubleOrNull() ?: continue
             val v = row.getString(5).toDoubleOrNull() ?: 0.0
-            out.add(Candle(ts, o, h, l, c, v))
+            if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite() && c > 0.0) {
+                val safeHigh = maxOf(h, o, c)
+                val safeLow = minOf(l, o, c)
+                out.add(Candle(ts, o, safeHigh, safeLow, c, v.coerceAtLeast(0.0)))
+            }
         }
-        return out
+        return out.sortedBy { it.timestampMs }.distinctBy { it.timestampMs }
     }
 
     /** API 24+ safe ISO-8601 timestamp parser supporting 'Z' and '+/-HH:mm' offsets. */

@@ -216,4 +216,22 @@ class SignalNotifier(private val context: Context) {
     fun testVoiceAlert(direction: SignalDirection) {
         voiceSpeaker.speakTest(direction)
     }
+
+    fun notifyTradeMilestone(title: String, detail: String) {
+        if (!canPostNotifications()) return
+        val notif = NotificationCompat.Builder(context, CHANNEL_SIGNAL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setColor(0xFFE5B54D.toInt())
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(launchPendingIntent())
+            .build()
+        manager.notify(++signalNotifCounter, notif)
+    }
+
+    fun speakTradeMilestone(idText: String, enText: String) {
+        voiceSpeaker.speakTradeMilestone(idText, enText)
+    }
 }
