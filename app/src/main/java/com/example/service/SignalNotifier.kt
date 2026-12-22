@@ -13,6 +13,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.core.ApexQuantSignal
+import com.example.core.DualEngineComparison
 import com.example.core.EngineSnapshot
 import com.example.core.TradingSignal
 import java.util.Locale
@@ -22,6 +24,7 @@ class SignalNotifier(private val context: Context) {
     companion object {
         const val CHANNEL_STATUS = "zuhri_status_24_5"
         const val CHANNEL_SIGNAL = "zuhri_signal_alerts"
+        const val CHANNEL_CONFLUENCE = "zuhri_dual_confluence"
         const val NOTIFICATION_ID_STATUS = 3001
         private var signalNotifCounter = 3100
     }
@@ -53,8 +56,21 @@ class SignalNotifier(private val context: Context) {
                 enableVibration(true)
             }
 
+            val confluenceChannel = NotificationChannel(
+                CHANNEL_CONFLUENCE,
+                context.getString(R.string.channel_confluence_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.channel_confluence_desc)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 220, 120, 220, 120, 400)
+                enableLights(true)
+                lightColor = 0xFFE5B54D.toInt()
+            }
+
             manager.createNotificationChannel(statusChannel)
             manager.createNotificationChannel(signalChannel)
+            manager.createNotificationChannel(confluenceChannel)
         }
     }
 
@@ -117,6 +133,44 @@ class SignalNotifier(private val context: Context) {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$body\n${signal.rationale}"))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(launchPendingIntent())
+            .build()
+        manager.notify(++signalNotifCounter, notif)
+    }
+
+    fun notifyDualConfluence(
+        mainSignal: TradingSignal,
+        companion: ApexQuantSignal,
+        comparison: DualEngineComparison
+    ) {
+        if (!canPostNotifications()) return
+        val dir = comparison.direction?.label ?: mainSignal.direction.label
+        val title = "KONFLUENSI GANDA SEARAH $dir · XAUUSD"
+        val body = String.format(
+            Locale.US,
+            "ZF-Core %s (PB %s) + APEX-Q %s (%d%%) | Entry %.2f · SL %.2f · TP1 %.2f",
+            mainSignal.direction.label,
+            mainSignal.playbook.code,
+            companion.direction.label,
+            companion.convictionPct,
+            mainSignal.entryPrice,
+            mainSignal.stopLoss,
+            mainSignal.tp1Price
+        )
+        val notif = NotificationCompat.Builder(context, CHANNEL_CONFLUENCE)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setColor(0xFFE5B54D.toInt())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$body\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R | RR APEX: ${"%.2f".format(companion.netRr)}R"
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVibrate(longArrayOf(0, 220, 120, 220, 120, 400))
             .setAutoCancel(true)
             .setContentIntent(launchPendingIntent())
             .build()

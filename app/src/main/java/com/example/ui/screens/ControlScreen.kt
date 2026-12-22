@@ -126,6 +126,14 @@ fun ControlScreen(
                     testTag = "notif_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnSignal = enabled) } }
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingToggleRow(
+                    title = "Notifikasi Khusus Konfluensi Ganda",
+                    subtitle = "Pola getar khusus saat mesin utama ZF-Core V3 & pendamping APEX-Q V1 searah.",
+                    checked = config.notifyOnConfluence,
+                    testTag = "confluence_notif_toggle_switch",
+                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnConfluence = enabled) } }
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text("Interval Polling Quote (Detik)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
@@ -328,6 +336,7 @@ fun ControlScreen(
         }
         items(auditLogs.take(20), key = { it.id }) { log ->
             val col = when (log.level) {
+                "CONFLUENCE" -> BullionGold
                 "SIGNAL" -> EmeraldBuy
                 "COOLDOWN", "ERROR" -> CrimsonSell
                 "GATE" -> AmberGate

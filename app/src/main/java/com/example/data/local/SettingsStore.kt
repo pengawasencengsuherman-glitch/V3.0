@@ -31,6 +31,7 @@ class SettingsStore(private val context: Context) {
         val POLL_SEC = intPreferencesKey("polling_interval_sec")
         val SERVICE_ENABLED = booleanPreferencesKey("service_enabled")
         val NOTIFY_SIGNAL = booleanPreferencesKey("notify_on_signal")
+        val NOTIFY_CONFLUENCE = booleanPreferencesKey("notify_on_confluence")
         val BROKER_PRESET = stringPreferencesKey("broker_preset")
         val DAILY_START_EQ = doublePreferencesKey("daily_start_eq")
         val WEEKLY_START_EQ = doublePreferencesKey("weekly_start_eq")
@@ -59,6 +60,7 @@ class SettingsStore(private val context: Context) {
             pollingIntervalSec = (p[Keys.POLL_SEC] ?: 3).coerceIn(2, 30),
             serviceEnabled = p[Keys.SERVICE_ENABLED] ?: true,
             notifyOnSignal = p[Keys.NOTIFY_SIGNAL] ?: true,
+            notifyOnConfluence = p[Keys.NOTIFY_CONFLUENCE] ?: true,
             brokerPreset = p[Keys.BROKER_PRESET] ?: "ECN_RAW",
             dailyStartEquityUsd = p[Keys.DAILY_START_EQ] ?: equity,
             weeklyStartEquityUsd = p[Keys.WEEKLY_START_EQ] ?: equity,
@@ -88,6 +90,7 @@ class SettingsStore(private val context: Context) {
                 pollingIntervalSec = p[Keys.POLL_SEC] ?: 3,
                 serviceEnabled = p[Keys.SERVICE_ENABLED] ?: true,
                 notifyOnSignal = p[Keys.NOTIFY_SIGNAL] ?: true,
+                notifyOnConfluence = p[Keys.NOTIFY_CONFLUENCE] ?: true,
                 brokerPreset = p[Keys.BROKER_PRESET] ?: "ECN_RAW",
                 dailyStartEquityUsd = p[Keys.DAILY_START_EQ] ?: currEq,
                 weeklyStartEquityUsd = p[Keys.WEEKLY_START_EQ] ?: currEq,
@@ -112,6 +115,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.POLL_SEC] = next.pollingIntervalSec
             p[Keys.SERVICE_ENABLED] = next.serviceEnabled
             p[Keys.NOTIFY_SIGNAL] = next.notifyOnSignal
+            p[Keys.NOTIFY_CONFLUENCE] = next.notifyOnConfluence
             p[Keys.BROKER_PRESET] = next.brokerPreset
             p[Keys.DAILY_START_EQ] = next.dailyStartEquityUsd
             p[Keys.WEEKLY_START_EQ] = next.weeklyStartEquityUsd

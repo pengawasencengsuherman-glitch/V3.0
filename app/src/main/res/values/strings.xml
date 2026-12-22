@@ -4,6 +4,8 @@
     <string name="channel_status_desc">Menampilkan harga live XAUUSD, status state machine, dan rezim pasar selama layanan latar belakang aktif.</string>
     <string name="channel_signal_name">Sinyal Trading ZF-Core V3</string>
     <string name="channel_signal_desc">Peringatan prioritas tinggi saat sinyal Playbook A–D terverifikasi atau circuit breaker aktif.</string>
+    <string name="channel_confluence_name">Konfluensi Ganda (ZF + APEX-Q)</string>
+    <string name="channel_confluence_desc">Notifikasi khusus dengan pola getar unik saat mesin utama ZF-Core V3 dan pendamping APEX-Q V1 searah.</string>
     <string name="nav_live">Live</string>
     <string name="nav_signals">Sinyal</string>
     <string name="nav_engine">Engine</string>

@@ -1,8 +1,10 @@
 package com.example.data
 
+import com.example.core.ApexQuantEngine
 import com.example.core.AuditLogItem
 import com.example.core.Candle
 import com.example.core.ChartTimeframe
+import com.example.core.DualEngineConfluence
 import com.example.core.EconomicEvent
 import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
@@ -76,6 +78,7 @@ class ZuhriRepository(
     private var pendingRegimeStreak: Int = 0
     private var activeRegime: MarketRegime = MarketRegime.TRANSITION
     private var stableBarsAfterCooldown: Int = 0
+    private var lastNotifiedConfluenceKey: String? = null
     private var currentConfig: EngineConfig = EngineConfig()
 
     private var lastOhlcvSyncMs = 0L
@@ -510,6 +513,35 @@ class ZuhriRepository(
             }
         }
 
+        // Independent Companion Engine (APEX-Q V1) — zero influence from ZF-Core V3.0
+        val apexSignal = ApexQuantEngine.evaluate(
+            nowMs = nowMs,
+            quote = quote,
+            candlesM15 = m15,
+            candlesH1 = h1
+        )
+
+        // Compare Main (ZF-Core V3.0) vs Companion (APEX-Q V1)
+        val confluence = DualEngineConfluence.compare(
+            mainSignal = activeSig,
+            mainHtfBias = indicators.htfBias,
+            companion = apexSignal
+        )
+        val pairKey = confluence.pairIdempotencyKey
+        if (confluence.isStrongConfluence && activeSig != null && apexSignal != null &&
+            pairKey != null && pairKey != lastNotifiedConfluenceKey
+        ) {
+            lastNotifiedConfluenceKey = pairKey
+            logAudit(
+                "CONFLUENCE",
+                confluence.status.label,
+                confluence.summary
+            )
+            if (config.notifyOnConfluence) {
+                notifier.notifyDualConfluence(activeSig, apexSignal, confluence)
+            }
+        }
+
         val updated = curr.copy(
             indicators = indicators,
             stress = stress,
@@ -521,6 +553,8 @@ class ZuhriRepository(
             session = session,
             gate = gate,
             activeSignal = activeSig,
+            apexSignal = apexSignal,
+            confluence = confluence,
             nextHighImpactNews = upcomingHigh,
             minutesToNextNews = minsToNews,
             feedHealthList = marketClient.getHealthSnapshot(),

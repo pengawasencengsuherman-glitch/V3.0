@@ -223,6 +223,75 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
+        // 3b. Independent Companion Engine (APEX-Q V1 — 5 Orthogonal Pillars)
+        item {
+            val apex = snapshot.apexSignal
+            TerminalCard(
+                borderColor = when (apex?.direction) {
+                    com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping APEX-Q V1 (Independen)",
+                    badge = apex?.let { "${it.direction.label} ${it.convictionPct}%" } ?: "MEMUAT",
+                    badgeColor = when (apex?.direction) {
+                        com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> IceCyan
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Murni terpisah dari ZF-Core V3: tanpa VWAP z_drift, tanpa S_raw, tanpa ADX/ER. Membaca OHLCV mentah secara mandiri.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (apex != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        apex.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "NETRAL"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        MetricCell("ENTRY", String.format(Locale.US, "%.2f", apex.entryPrice), Modifier.weight(1f), InkPrimary)
+                        MetricCell("SL (ST/ATR)", String.format(Locale.US, "%.2f", apex.stopLoss), Modifier.weight(1f), CrimsonSell)
+                        MetricCell("TP1 (1.8R)", String.format(Locale.US, "%.2f", apex.tp1Price), Modifier.weight(1f), EmeraldBuy)
+                    }
+                }
+            }
+        }
+
         // 4. Execution Realism Gate Checklist (7 gates)
         item {
             TerminalCard {

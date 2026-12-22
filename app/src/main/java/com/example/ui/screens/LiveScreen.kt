@@ -303,6 +303,14 @@ fun LiveScreen(
             }
         }
 
+        // 2b. Dual-Engine Comparison Card (ZF-Core V3.0 vs Independent APEX-Q V1)
+        item {
+            DualEngineConfluenceCard(
+                snapshot = snapshot,
+                onOpenEngineTab = onOpenEngineTab
+            )
+        }
+
         // 3. Interactive Candlestick Chart
         item {
             TerminalCard(contentPadding = 12) {
@@ -654,3 +662,147 @@ private fun ConfluenceStandbyCard(
         }
     }
 }
+
+@Composable
+private fun DualEngineConfluenceCard(
+    snapshot: EngineSnapshot,
+    onOpenEngineTab: () -> Unit
+) {
+    val conf = snapshot.confluence
+    val apex = snapshot.apexSignal
+    val borderColor = when (conf.status) {
+        com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy
+        com.example.core.ConfluenceStatus.CONFLUENCE_SELL -> CrimsonSell
+        com.example.core.ConfluenceStatus.CONFLICT -> AmberGate
+        com.example.core.ConfluenceStatus.ALIGNED_BIAS_WAIT -> BullionGold.copy(alpha = 0.65f)
+        else -> HairlineBorder
+    }
+    val badgeColor = when (conf.status) {
+        com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy
+        com.example.core.ConfluenceStatus.CONFLUENCE_SELL -> CrimsonSell
+        com.example.core.ConfluenceStatus.CONFLICT -> AmberGate
+        com.example.core.ConfluenceStatus.ALIGNED_BIAS_WAIT -> BullionGold
+        com.example.core.ConfluenceStatus.SINGLE_COMPANION -> IceCyan
+        else -> InkSecondary
+    }
+    val badgeBg = when (conf.status) {
+        com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldDim
+        com.example.core.ConfluenceStatus.CONFLUENCE_SELL -> CrimsonDim
+        com.example.core.ConfluenceStatus.CONFLICT -> AmberDim
+        com.example.core.ConfluenceStatus.ALIGNED_BIAS_WAIT -> GoldContainer
+        com.example.core.ConfluenceStatus.SINGLE_COMPANION -> CyanDim
+        else -> ElevatedGraphite
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenEngineTab() }
+            .testTag("dual_engine_confluence_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = if (conf.isStrongConfluence) badgeBg.copy(alpha = 0.45f) else CarbonSurface,
+        border = BorderStroke(if (conf.isStrongConfluence) 1.5.dp else 1.dp, borderColor)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "KOMPARASI 2 MESIN INDEPENDEN",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (conf.isStrongConfluence) ChampagneGold else InkSecondary
+                )
+                StatusPill(
+                    text = conf.status.shortLabel,
+                    color = badgeColor,
+                    bgColor = badgeBg,
+                    showDot = conf.isStrongConfluence
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricCell(
+                    label = "UTAMA · ZF-CORE V3",
+                    value = conf.mainLabel,
+                    valueColor = when (snapshot.activeSignal?.direction) {
+                        SignalDirection.BUY -> EmeraldBuy
+                        SignalDirection.SELL -> CrimsonSell
+                        null -> BullionGold
+                    },
+                    subtext = snapshot.activeSignal?.let { "RR ${"%.2f".format(it.netRr)}R" } ?: "Rezim ${snapshot.regime.shortLabel}",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCell(
+                    label = "PENDAMPING · APEX-Q",
+                    value = conf.companionLabel,
+                    valueColor = when (apex?.direction) {
+                        com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> InkSecondary
+                    },
+                    subtext = apex?.let {
+                        val agree = it.factors.count { f ->
+                            (it.direction == com.example.core.ApexDirection.BUY && f.vote > 0) ||
+                                (it.direction == com.example.core.ApexDirection.SELL && f.vote < 0)
+                        }
+                        if (it.direction == com.example.core.ApexDirection.NEUTRAL) "Menunggu dominasi"
+                        else "$agree/5 faktor · RR ${"%.2f".format(it.netRr)}R"
+                    } ?: "Memuat OHLCV…",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = conf.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (conf.isStrongConfluence) InkPrimary else InkSecondary
+            )
+
+            if (apex != null && apex.factors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    apex.factors.forEach { f ->
+                        val fc = when {
+                            f.vote > 0 -> EmeraldBuy
+                            f.vote < 0 -> CrimsonSell
+                            else -> InkTertiary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(fc.copy(alpha = 0.14f))
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (f.id) {
+                                    "supertrend" -> "ST"
+                                    "hma16" -> "HMA"
+                                    "linreg" -> "LR"
+                                    "donchian" -> "DON"
+                                    else -> "CLV"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = fc,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
