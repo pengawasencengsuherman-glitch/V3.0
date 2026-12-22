@@ -233,6 +233,35 @@ object Indicators {
         return source.maxOf { it.high } to source.minOf { it.low }
     }
 
+    fun computeKeyPriceLevels(candlesM15: List<Candle>): KeyPriceLevels? {
+        if (candlesM15.size < 16) return null
+        val byDay = candlesM15.groupBy { MarketSessionClock.nyDayKey(it.timestampMs) }
+        val sortedDays = byDay.keys.sorted()
+        val prevDayBars = if (sortedDays.size >= 2) {
+            byDay[sortedDays[sortedDays.size - 2]].orEmpty()
+        } else emptyList()
+        val pdh = prevDayBars.takeIf { it.size >= 4 }?.maxOf { it.high }
+        val pdl = prevDayBars.takeIf { it.size >= 4 }?.minOf { it.low }
+
+        val currentDayBars = sortedDays.lastOrNull()?.let { byDay[it] }.orEmpty()
+        val asianToday = currentDayBars.filter { MarketSessionClock.isInAsianSession(it.timestampMs) }
+        val asianSource = when {
+            asianToday.size >= 4 -> asianToday
+            prevDayBars.isNotEmpty() -> prevDayBars.filter { MarketSessionClock.isInAsianSession(it.timestampMs) }
+            else -> emptyList()
+        }
+        val ash = asianSource.takeIf { it.size >= 4 }?.maxOf { it.high }
+        val asl = asianSource.takeIf { it.size >= 4 }?.minOf { it.low }
+
+        if (pdh == null && pdl == null && ash == null && asl == null) return null
+        return KeyPriceLevels(
+            asianHigh = ash,
+            asianLow = asl,
+            prevDayHigh = pdh,
+            prevDayLow = pdl
+        )
+    }
+
     fun sha256Short(payload: String): String {
         return try {
             val digest = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))

@@ -20,10 +20,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -42,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import com.example.core.BasisCalibrator
 import com.example.core.ChartTimeframe
 import com.example.core.EngineConfig
+import com.example.core.SignalCopyFormatter
+import kotlinx.coroutines.delay
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
 import com.example.core.SignalDirection
@@ -337,13 +345,14 @@ fun LiveScreen(
 
         // 3. Interactive Candlestick Chart
         item {
+            var showKeyLevels by rememberSaveable { mutableStateOf(true) }
             TerminalCard(contentPadding = 12) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "GRAFIK LIVE & OVERLAY VWAP",
                             style = MaterialTheme.typography.labelLarge,
@@ -360,7 +369,30 @@ fun LiveScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showKeyLevels = !showKeyLevels }
+                                .padding(horizontal = 2.dp)
+                                .testTag("toggle_key_levels_chip"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (showKeyLevels) AmberDim else ElevatedGraphite)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "LVL",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                    color = if (showKeyLevels) AmberGate else InkSecondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         ChartTimeframe.entries.forEach { tf ->
                             val selected = tf == selectedTimeframe
                             Box(
@@ -375,7 +407,7 @@ fun LiveScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (selected) GoldContainer else ElevatedGraphite)
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     Text(
                                         text = tf.label,
@@ -396,7 +428,9 @@ fun LiveScreen(
                     pullbackZone = snapshot.pullbackZone,
                     refEntry = snapshot.activeSignal?.entryPrice ?: snapshot.simpleVerdict.entryPrice,
                     refSl = snapshot.activeSignal?.stopLoss ?: snapshot.simpleVerdict.stopLoss,
-                    refTp1 = snapshot.activeSignal?.tp1Price ?: snapshot.simpleVerdict.takeProfit
+                    refTp1 = snapshot.activeSignal?.tp1Price ?: snapshot.simpleVerdict.takeProfit,
+                    keyLevels = snapshot.keyLevels,
+                    showKeyLevels = showKeyLevels
                 )
             }
         }
@@ -1196,6 +1230,50 @@ private fun SimpleVerdictCard(
                             ?: state.netRr?.let { String.format(Locale.US, "%.2fR", it) } ?: "—",
                         modifier = Modifier.weight(0.9f),
                         valueColor = IceCyan
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val copyContext = LocalContext.current
+                var copiedVerdict by remember { mutableStateOf(false) }
+                LaunchedEffect(copiedVerdict) {
+                    if (copiedVerdict) {
+                        delay(1800L)
+                        copiedVerdict = false
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        val txt = SignalCopyFormatter.formatLevels(
+                            headline = state.verdict.headline,
+                            entry = state.entryPrice,
+                            stopLoss = state.stopLoss,
+                            tp1 = state.takeProfit,
+                            lots = state.safeLots,
+                            netRr = state.netRr,
+                            zoneText = state.zoneText
+                        )
+                        val cm = copyContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Setup", txt))
+                        copiedVerdict = true
+                    },
+                    border = BorderStroke(1.dp, (if (copiedVerdict) EmeraldBuy else BullionGold).copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_verdict_levels_button")
+                ) {
+                    Icon(
+                        imageVector = if (copiedVerdict) Icons.Rounded.CheckCircle else Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        tint = if (copiedVerdict) EmeraldBuy else BullionGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (copiedVerdict) "Tersalin — siap tempel ke MT4/MT5" else "Salin Entry / SL / TP1 / Lot",
+                        color = if (copiedVerdict) EmeraldBuy else BullionGold,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

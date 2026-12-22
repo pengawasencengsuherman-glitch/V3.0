@@ -813,7 +813,12 @@ class ZuhriRepository(
             if (config.notifyOnConfluence) {
                 notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, pulseSignal, macroSignal, confluence)
             }
-            if (config.voiceAlertOnConfluence) {
+            val isQuietNow = config.quietHoursEnabled && MarketSessionClock.isWithinQuietHoursWib(
+                epochMs = nowMs,
+                startHourWib = config.quietStartHourWib,
+                endHourWib = config.quietEndHourWib
+            )
+            if (config.voiceAlertOnConfluence && !isQuietNow) {
                 notifier.speakConfluence(activeSig, confluence)
             }
             // Open real Bid/Ask shadow tracking position when none is open
@@ -907,6 +912,7 @@ class ZuhriRepository(
             macroSignal = macroSignal,
             globalSafety = globalSafety,
             pullbackZone = pullbackZone,
+            keyLevels = Indicators.computeKeyPriceLevels(calM15.candles),
             shadowSummary = shadowSummary,
             adaptiveWeightsSummary = adaptiveWeightsSummary,
             confluence = confluence,

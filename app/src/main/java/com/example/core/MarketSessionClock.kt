@@ -124,4 +124,17 @@ object MarketSessionClock {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = NY_TZ }
         return fmt.format(Date(shifted))
     }
+
+    fun isWithinQuietHoursWib(epochMs: Long, startHourWib: Int, endHourWib: Int): Boolean {
+        val start = startHourWib.coerceIn(0, 23)
+        val end = endHourWib.coerceIn(0, 23)
+        if (start == end) return false
+        val cal = Calendar.getInstance(WIB_TZ).apply { timeInMillis = epochMs }
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        return if (start < end) {
+            hour in start until end
+        } else {
+            hour >= start || hour < end
+        }
+    }
 }

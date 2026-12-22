@@ -295,7 +295,18 @@ data class EngineConfig(
     val cooldownUntilMs: Long = 0L,
     val consecutiveLosses: Int = 0,
     val brokerSpreadOffsetUsd: Double = 0.0,
-    val minConfluenceAlerts: Int = 3
+    val minConfluenceAlerts: Int = 3,
+    val quietHoursEnabled: Boolean = true,
+    val quietStartHourWib: Int = 23,
+    val quietEndHourWib: Int = 7
+)
+
+@Immutable
+data class KeyPriceLevels(
+    val asianHigh: Double? = null,
+    val asianLow: Double? = null,
+    val prevDayHigh: Double? = null,
+    val prevDayLow: Double? = null
 )
 
 @Immutable
@@ -329,6 +340,7 @@ data class EngineSnapshot(
     val macroSignal: MacroEngineSignal? = null,
     val globalSafety: GlobalSafetyCheck = GlobalSafetyCheck(true, null),
     val pullbackZone: PullbackEntryZone? = null,
+    val keyLevels: KeyPriceLevels? = null,
     val shadowSummary: String = "Belum ada catatan shadow live.",
     val adaptiveWeightsSummary: String = "Bobot adaptif: 1.00× netral (menunggu ≥3 shadow/mesin).",
     val confluence: DualEngineComparison = DualEngineComparison(),

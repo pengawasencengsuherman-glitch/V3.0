@@ -52,6 +52,9 @@ class SettingsStore(private val context: Context) {
         val ADAPTIVE_WEIGHTS_JSON = stringPreferencesKey("adaptive_weights_json")
         val MIN_CONFLUENCE_ALERTS = intPreferencesKey("min_confluence_alerts")
         val BE_PROTECTED_KEYS = stringPreferencesKey("be_protected_signal_keys")
+        val QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
+        val QUIET_START_WIB = intPreferencesKey("quiet_start_hour_wib")
+        val QUIET_END_WIB = intPreferencesKey("quiet_end_hour_wib")
     }
 
     val configFlow: Flow<EngineConfig> = context.dataStore.data.map { p ->
@@ -82,7 +85,10 @@ class SettingsStore(private val context: Context) {
             cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
             consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0,
             brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0),
-            minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5)
+            minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5),
+            quietHoursEnabled = p[Keys.QUIET_HOURS_ENABLED] ?: true,
+            quietStartHourWib = (p[Keys.QUIET_START_WIB] ?: 23).coerceIn(0, 23),
+            quietEndHourWib = (p[Keys.QUIET_END_WIB] ?: 7).coerceIn(0, 23)
         )
     }
 
@@ -115,7 +121,10 @@ class SettingsStore(private val context: Context) {
                 cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
                 consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0,
                 brokerSpreadOffsetUsd = (p[Keys.BROKER_SPREAD_OFFSET] ?: 0.0).coerceIn(0.0, 2.0),
-                minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5)
+                minConfluenceAlerts = (p[Keys.MIN_CONFLUENCE_ALERTS] ?: 3).coerceIn(2, 5),
+                quietHoursEnabled = p[Keys.QUIET_HOURS_ENABLED] ?: true,
+                quietStartHourWib = (p[Keys.QUIET_START_WIB] ?: 23).coerceIn(0, 23),
+                quietEndHourWib = (p[Keys.QUIET_END_WIB] ?: 7).coerceIn(0, 23)
             )
             val next = transform(current)
             p[Keys.EQUITY] = next.equityUsd
@@ -144,6 +153,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.CONSEC_LOSSES] = next.consecutiveLosses
             p[Keys.BROKER_SPREAD_OFFSET] = next.brokerSpreadOffsetUsd.coerceIn(0.0, 2.0)
             p[Keys.MIN_CONFLUENCE_ALERTS] = next.minConfluenceAlerts.coerceIn(2, 5)
+            p[Keys.QUIET_HOURS_ENABLED] = next.quietHoursEnabled
+            p[Keys.QUIET_START_WIB] = next.quietStartHourWib.coerceIn(0, 23)
+            p[Keys.QUIET_END_WIB] = next.quietEndHourWib.coerceIn(0, 23)
         }
     }
 

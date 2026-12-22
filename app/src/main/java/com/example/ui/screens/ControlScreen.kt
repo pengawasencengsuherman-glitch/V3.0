@@ -239,6 +239,39 @@ fun ControlScreen(
                         Text("Tes Suara SELL", color = CrimsonSell, maxLines = 1)
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingToggleRow(
+                    title = "Jam Hening Otomatis Suara Alert",
+                    subtitle = String.format(
+                        Locale.US,
+                        "Matikan suara otomatis pukul %02d:00–%02d:00 WIB (notifikasi senyap tetap masuk).",
+                        config.quietStartHourWib, config.quietEndHourWib
+                    ),
+                    checked = config.quietHoursEnabled,
+                    testTag = "quiet_hours_toggle_switch",
+                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(quietHoursEnabled = enabled) } }
+                )
+                if (config.quietHoursEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            Triple(23, 7, "23–07 ★"),
+                            Triple(22, 6, "22–06"),
+                            Triple(0, 6, "00–06")
+                        ).forEach { (startH, endH, label) ->
+                            val selected = config.quietStartHourWib == startH && config.quietEndHourWib == endH
+                            BrokerChip(
+                                label = label,
+                                selected = selected,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("quiet_preset_${startH}_$endH")
+                            ) {
+                                onUpdateConfig { it.copy(quietStartHourWib = startH, quietEndHourWib = endH) }
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text("Interval Polling Quote (Detik)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
@@ -475,7 +508,7 @@ fun ControlScreen(
                             onExportBackupJson { json ->
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "application/json"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.0 - Backup JSON")
+                                    putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.1 - Backup JSON")
                                     putExtra(Intent.EXTRA_TEXT, json)
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
@@ -522,12 +555,12 @@ fun ControlScreen(
                         val csv = buildCsvExport(signals, auditLogs)
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/csv"
-                            putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.0 - Export Sinyal & Audit Log")
+                            putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.1 - Export Sinyal & Audit Log")
                             putExtra(Intent.EXTRA_TEXT, csv)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                         runCatching {
-                            exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.0"))
+                            exportContext.startActivity(Intent.createChooser(sendIntent, "Ekspor CSV Zuhri XAU V4.1"))
                         }
                     },
                     border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.65f)),

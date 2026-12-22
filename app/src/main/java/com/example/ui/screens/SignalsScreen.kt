@@ -20,15 +20,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,10 +51,12 @@ import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
 import com.example.core.PlaybookType
 import com.example.core.RecapPeriod
+import com.example.core.SignalCopyFormatter
 import com.example.core.SignalDirection
 import com.example.core.SignalRecapCalculator
 import com.example.core.SignalStatus
 import com.example.core.TradingSignal
+import kotlinx.coroutines.delay
 import com.example.data.ai.AiInsightResult
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -95,6 +104,12 @@ fun SignalsScreen(
                 it.status == SignalStatus.WIN || it.status == SignalStatus.LOSS ||
                     it.status == SignalStatus.BREAKEVEN || it.status == SignalStatus.TIME_STOP
             }
+            "WIN" -> signals.filter { it.status == SignalStatus.WIN }
+            "LOSS" -> signals.filter { it.status == SignalStatus.LOSS }
+            "PB A" -> signals.filter { it.playbook == PlaybookType.A_TREND }
+            "PB B" -> signals.filter { it.playbook == PlaybookType.B_SWEEP }
+            "PB C" -> signals.filter { it.playbook == PlaybookType.C_MEAN_REV }
+            "PB D" -> signals.filter { it.playbook == PlaybookType.D_BREAKOUT }
             else -> signals
         }
     }
@@ -191,7 +206,7 @@ fun SignalsScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("SEMUA", "AKTIF", "BUY", "SELL", "SELESAI").forEach { tag ->
+                listOf("SEMUA", "AKTIF", "SELESAI", "WIN", "LOSS", "BUY", "SELL", "PB A", "PB B", "PB C", "PB D").forEach { tag ->
                     val selected = filter == tag
                     Box(
                         modifier = Modifier
@@ -314,6 +329,42 @@ private fun SignalHistoryRow(
                 text = signal.rationale,
                 style = MaterialTheme.typography.bodySmall,
                 color = InkSecondary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        val copyContext = LocalContext.current
+        var copied by remember(signal.idempotencyKey) { mutableStateOf(false) }
+        LaunchedEffect(copied) {
+            if (copied) {
+                delay(1600L)
+                copied = false
+            }
+        }
+        OutlinedButton(
+            onClick = {
+                val cm = copyContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Signal", SignalCopyFormatter.formatSignal(signal)))
+                copied = true
+            },
+            border = BorderStroke(1.dp, (if (copied) EmeraldBuy else BullionGold).copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("copy_signal_${signal.idempotencyKey}")
+        ) {
+            Icon(
+                imageVector = if (copied) Icons.Rounded.CheckCircle else Icons.Rounded.ContentCopy,
+                contentDescription = null,
+                tint = if (copied) EmeraldBuy else BullionGold,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (copied) "Tersalin untuk MT4/MT5" else "Salin Entry / SL / TP1 / TP2 / Lot",
+                color = if (copied) EmeraldBuy else BullionGold,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold
             )
         }
 

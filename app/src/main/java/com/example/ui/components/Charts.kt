@@ -42,7 +42,9 @@ import com.example.R
 import com.example.core.Candle
 import com.example.core.Indicators
 import com.example.core.PullbackEntryZone
+import com.example.core.KeyPriceLevels
 import com.example.core.TradingSignal
+import com.example.ui.theme.AmberGate
 import com.example.ui.theme.BullionGold
 import com.example.ui.theme.CrimsonSell
 import com.example.ui.theme.DeepSlate
@@ -65,7 +67,9 @@ fun LiveCandlestickChart(
     pullbackZone: PullbackEntryZone? = null,
     refEntry: Double? = activeSignal?.entryPrice,
     refSl: Double? = activeSignal?.stopLoss,
-    refTp1: Double? = activeSignal?.tp1Price
+    refTp1: Double? = activeSignal?.tp1Price,
+    keyLevels: KeyPriceLevels? = null,
+    showKeyLevels: Boolean = true
 ) {
     val desc = stringResource(R.string.cd_chart_canvas)
     val visibleCandles = remember(candles) { candles.takeLast(52) }
@@ -75,11 +79,12 @@ fun LiveCandlestickChart(
     var selectedIdx by remember(visibleCandles.size) { mutableIntStateOf(-1) }
     val inspected = if (selectedIdx in visibleCandles.indices) visibleCandles[selectedIdx] else visibleCandles.lastOrNull()
 
-    val plotBounds = remember(visibleCandles, livePrice, refEntry, refSl, refTp1, pullbackZone) {
+    val plotBounds = remember(visibleCandles, livePrice, refEntry, refSl, refTp1, pullbackZone, keyLevels, showKeyLevels) {
         if (visibleCandles.isEmpty()) 0.0 to 1.0
         else {
             var lo = visibleCandles.minOf { it.low }
             var hi = visibleCandles.maxOf { it.high }
+            val candleSpan = max(hi - lo, 2.0)
             if (livePrice != null) {
                 lo = min(lo, livePrice)
                 hi = max(hi, livePrice)
@@ -99,6 +104,16 @@ fun LiveCandlestickChart(
             if (pullbackZone != null) {
                 lo = min(lo, pullbackZone.zoneLow)
                 hi = max(hi, pullbackZone.zoneHigh)
+            }
+            // Only expand chart bounds for nearby key levels so candles stay readable
+            if (showKeyLevels && keyLevels != null) {
+                val maxExpand = candleSpan * 0.9
+                listOfNotNull(keyLevels.asianHigh, keyLevels.asianLow, keyLevels.prevDayHigh, keyLevels.prevDayLow).forEach { lvl ->
+                    if (lvl >= lo - maxExpand && lvl <= hi + maxExpand) {
+                        lo = min(lo, lvl)
+                        hi = max(hi, lvl)
+                    }
+                }
             }
             val pad = max((hi - lo) * 0.08, 0.5)
             (lo - pad) to (hi + pad)
@@ -142,6 +157,10 @@ fun LiveCandlestickChart(
                 if (pullbackZone != null) {
                     Spacer(modifier = Modifier.width(6.dp))
                     LegendDot(color = BullionGold.copy(alpha = 0.5f), label = "PB")
+                }
+                if (showKeyLevels && keyLevels != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    LegendDot(color = AmberGate.copy(alpha = 0.85f), label = "PD")
                 }
             }
         }
@@ -222,6 +241,36 @@ fun LiveCandlestickChart(
                             topLeft = Offset(0f, topY),
                             size = Size(chartW, max(botY - topY, 3f))
                         )
+                    }
+
+                    // Key reference levels: Previous Day H/L (PDH/PDL) & Asian H/L (ASH/ASL)
+                    if (showKeyLevels && keyLevels != null) {
+                        val fineDash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                        val dotDash = PathEffect.dashPathEffect(floatArrayOf(3f, 5f), 0f)
+                        listOfNotNull(keyLevels.prevDayHigh, keyLevels.prevDayLow).forEach { lvl ->
+                            if (lvl in minP..maxP) {
+                                val y = yOf(lvl)
+                                drawLine(
+                                    color = AmberGate.copy(alpha = 0.55f),
+                                    start = Offset(0f, y),
+                                    end = Offset(chartW, y),
+                                    strokeWidth = 1.4f,
+                                    pathEffect = fineDash
+                                )
+                            }
+                        }
+                        listOfNotNull(keyLevels.asianHigh, keyLevels.asianLow).forEach { lvl ->
+                            if (lvl in minP..maxP) {
+                                val y = yOf(lvl)
+                                drawLine(
+                                    color = InkSecondary.copy(alpha = 0.55f),
+                                    start = Offset(0f, y),
+                                    end = Offset(chartW, y),
+                                    strokeWidth = 1.2f,
+                                    pathEffect = dotDash
+                                )
+                            }
+                        }
                     }
 
                     val slotW = chartW / visibleCandles.size.toFloat()
@@ -376,6 +425,30 @@ fun LiveCandlestickChart(
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                     color = EmeraldBuy
                 )
+            }
+        }
+        if (showKeyLevels && keyLevels != null &&
+            (keyLevels.prevDayHigh != null || keyLevels.asianHigh != null)
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (keyLevels.prevDayHigh != null && keyLevels.prevDayLow != null) {
+                    Text(
+                        text = String.format(Locale.US, "PDH %.1f · PDL %.1f", keyLevels.prevDayHigh, keyLevels.prevDayLow),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                        color = AmberGate
+                    )
+                }
+                if (keyLevels.asianHigh != null && keyLevels.asianLow != null) {
+                    Text(
+                        text = String.format(Locale.US, "ASH %.1f · ASL %.1f", keyLevels.asianHigh, keyLevels.asianLow),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                        color = InkSecondary
+                    )
+                }
             }
         }
     }

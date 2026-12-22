@@ -91,14 +91,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V4.0 — Auto-Evaluasi, Grafik & Backup APK
+          name: Zuhri XAU V4.1 — Salin MT5, Jam Hening & Level Kunci APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v4.0, build 10) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **Evaluasi Otomatis Sinyal (TP1 / BE +1.0R / SL / Time-Stop)**: Menutup sinyal aktif otomatis dari harga live Bid/Ask dan catch-up candle M15 agar Rekap Capaian selalu akurat (tombol manual tetap tersedia).
-            - **Filter Minimal Mesin Searah untuk Alert**: Pilih ambang push & suara konfluensi **2/5, 3/5 (default), 4/5, atau 5/5** langsung dari tab Kontrol.
-            - **Grafik Candlestick Lebih Jelas**: Menampilkan zona **Pullback (PB)** berbayang, garis **Entry, SL, TP1** untuk sinyal aktif maupun setup konfluensi, skala harga kanan yang presisi, dan ringkasan **E / SL / TP1** di bawah grafik.
-            - **Backup & Pulihkan JSON (Tanpa Izin Penyimpanan)**: Simpan/bagikan backup penuh (riwayat sinyal, bobot adaptif, shadow live, dan pengaturan risiko) serta impor kembali kapan saja, plus tombol **Reset Bobot Adaptif & Shadow Live** dengan konfirmasi 2-ketuk.
-            - **Asisten AI Pendamping**: Tetap disiapkan untuk aktivasi nanti lewat Firebase AI Logic (tidak mengganggu jalannya 5 mesin sinyal 24/5).
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v4.1, build 11) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **1-Ketuk Salin ke MT4/MT5**: Tombol **Salin Entry / SL / TP1 / TP2 / Lot** langsung tersedia di kartu **Aksi Sekarang (Live)** maupun setiap riwayat sinyal.
+            - **Filter Riwayat Lebih Lengkap**: Saring sinyal berdasarkan **SEMUA, AKTIF, SELESAI, WIN, LOSS, BUY, SELL, dan Playbook A–D**.
+            - **Level Asian H/L & Harian Sebelumnya (PDH/PDL) di Grafik**: Ditampilkan rapi dengan garis putus-putus & tombol sembunyi/tampil **LVL** di pojok grafik agar tetap ringkas di layar HP.
+            - **Jam Hening Otomatis Suara Alert**: Default aktif pukul **23:00–07:00 WIB** (pilihan cepat **23–07 / 22–06 / 00–06** di tab Kontrol) sehingga suara otomatis mati saat tidur namun notifikasi senyap tetap masuk.
+            - **Termasuk Semua Fitur v4.0**: Evaluasi otomatis TP1/BE/SL/Time-Stop, filter ambang alert **3/5 mesin searah** (2/5–5/5), backup/impor JSON tanpa izin penyimpanan, dan reset Bobot Adaptif & Shadow Live.
           files: Zuhri-XAU-V3.apk
           make_latest: true
 
