@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Zuhri XAU V3</string>
+    <string name="channel_status_name">Monitor 24/5 XAUUSD</string>
+    <string name="channel_status_desc">Menampilkan harga live XAUUSD, status state machine, dan rezim pasar selama layanan latar belakang aktif.</string>
+    <string name="channel_signal_name">Sinyal Trading ZF-Core V3</string>
+    <string name="channel_signal_desc">Peringatan prioritas tinggi saat sinyal Playbook A–D terverifikasi atau circuit breaker aktif.</string>
+    <string name="nav_live">Live</string>
+    <string name="nav_signals">Sinyal</string>
+    <string name="nav_engine">Engine</string>
+    <string name="nav_calc">Kalkulator</string>
+    <string name="nav_control">Kontrol</string>
+    <string name="cd_refresh_feed">Segarkan data live</string>
+    <string name="cd_toggle_service">Aktifkan atau matikan monitor 24/5</string>
+    <string name="cd_blueprint_info">Buka ringkasan blueprint ZF-Core V3.0</string>
+    <string name="cd_chart_canvas">Grafik candlestick live XAUUSD dengan overlay VWAP, EMA, dan level sinyal</string>
+    <string name="cd_monte_carlo_chart">Grafik simulasi kurva ekuitas Monte Carlo</string>
+    <string name="cd_back">Kembali</string>
+</resources>

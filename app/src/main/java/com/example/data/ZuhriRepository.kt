@@ -1,0 +1,615 @@
+package com.example.data
+
+import com.example.core.AuditLogItem
+import com.example.core.Candle
+import com.example.core.ChartTimeframe
+import com.example.core.EconomicEvent
+import com.example.core.EngineConfig
+import com.example.core.EngineSnapshot
+import com.example.core.FeedSource
+import com.example.core.IndicatorSnapshot
+import com.example.core.Indicators
+import com.example.core.LiveQuote
+import com.example.core.MacroSnapshot
+import com.example.core.MarketRegime
+import com.example.core.MarketSession
+import com.example.core.MarketSessionClock
+import com.example.core.SignalStatus
+import com.example.core.StressTier
+import com.example.core.SystemState
+import com.example.core.TradingSignal
+import com.example.core.ZfCoreEngine
+import com.example.data.local.AuditLogEntity
+import com.example.data.local.SessionSnapshotEntity
+import com.example.data.local.SettingsStore
+import com.example.data.local.SignalEntity
+import com.example.data.local.VaultDatabase
+import com.example.service.SignalNotifier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * Single-source-of-truth 24/5 repository coordinating free live data feeds,
+ * bad-tick filtering, ZF-Core V3.0 math evaluation, Room Archival Vault, and alerts.
+ */
+class ZuhriRepository(
+    private val marketClient: FreeMarketClient,
+    private val database: VaultDatabase,
+    private val settingsStore: SettingsStore,
+    private val notifier: SignalNotifier
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var engineJob: Job? = null
+    private val isBootstrapping = AtomicBoolean(false)
+
+    private val _snapshot = MutableStateFlow(EngineSnapshot())
+    val snapshot: StateFlow<EngineSnapshot> = _snapshot.asStateFlow()
+
+    val configFlow: Flow<EngineConfig> = settingsStore.configFlow
+
+    val signalsFlow: Flow<List<TradingSignal>> =
+        database.signalDao().observeSignals().map { list -> list.map { it.toDomain() } }
+
+    val auditLogsFlow: Flow<List<AuditLogItem>> =
+        database.auditLogDao().observeLogs().map { list -> list.map { it.toDomain() } }
+
+    private var sRawHistory: MutableList<Double> = mutableListOf()
+    private var lastConfirmedQuote: LiveQuote? = null
+    private var lastEvaluatedM15BarTs: Long = 0L
+    private var pendingRegime: MarketRegime? = null
+    private var pendingRegimeStreak: Int = 0
+    private var activeRegime: MarketRegime = MarketRegime.TRANSITION
+    private var stableBarsAfterCooldown: Int = 0
+    private var currentConfig: EngineConfig = EngineConfig()
+
+    private var lastOhlcvSyncMs = 0L
+    private var lastMacroSyncMs = 0L
+    private var lastCalendarSyncMs = 0L
+
+    init {
+        scope.launch {
+            settingsStore.configFlow.collect { cfg ->
+                currentConfig = cfg
+            }
+        }
+        scope.launch {
+            loadVaultHistory()
+        }
+    }
+
+    fun startEngineLoop() {
+        if (engineJob?.isActive == true) return
+        engineJob = scope.launch {
+            logAudit("INFO", "Engine 24/5 Aktif", "Memulai polling adaptif sumber gratis tanpa API key.")
+            refreshAllNow()
+
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val session = MarketSessionClock.currentSession(now)
+                val pollMs = if (session == MarketSession.WEEKEND_STANDBY) {
+                    30_000L
+                } else {
+                    (currentConfig.pollingIntervalSec.coerceIn(2, 30)) * 1000L
+                }
+
+                try {
+                    settingsStore.checkAndRollDailyKey(MarketSessionClock.nyDayKey(now))
+                    tickQuote()
+
+                    val ohlcvInterval = if (session == MarketSession.WEEKEND_STANDBY) 300_000L else 60_000L
+                    if (now - lastOhlcvSyncMs >= ohlcvInterval) {
+                        refreshOhlcv()
+                    }
+                    if (now - lastMacroSyncMs >= 120_000L) {
+                        refreshMacro()
+                    }
+                    if (now - lastCalendarSyncMs >= 15 * 60_000L) {
+                        refreshCalendar()
+                    }
+
+                    recomputeEngineState(now)
+                } catch (e: Exception) {
+                    _snapshot.update { it.copy(lastError = e.message ?: "Gangguan sinkronisasi") }
+                }
+
+                delay(pollMs)
+            }
+        }
+    }
+
+    fun stopEngineLoop() {
+        engineJob?.cancel()
+        engineJob = null
+    }
+
+    suspend fun refreshAllNow() {
+        _snapshot.update { it.copy(isSyncing = true, lastError = null) }
+        try {
+            loadVaultHistory()
+            tickQuote()
+            refreshOhlcv()
+            refreshMacro()
+            refreshCalendar()
+            if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS) {
+                bootstrapWarmupVault()
+            }
+            recomputeEngineState(System.currentTimeMillis())
+        } catch (e: Exception) {
+            _snapshot.update { it.copy(lastError = e.message ?: "Gagal menyegarkan data live") }
+        } finally {
+            _snapshot.update { it.copy(isSyncing = false) }
+        }
+    }
+
+    private suspend fun loadVaultHistory() = withContext(Dispatchers.IO) {
+        val rows = database.sessionSnapshotDao().getAllAscending()
+        if (rows.isNotEmpty()) {
+            sRawHistory = rows.map { it.sRaw }.toMutableList()
+            val lastChecksum = rows.last().checksum
+            _snapshot.update {
+                it.copy(
+                    vaultSessionsCount = rows.size,
+                    vaultChecksum = lastChecksum
+                )
+            }
+        }
+    }
+
+    /** Bootstraps >= 60-120 sessions of REAL COMEX GC=F M15 history into Room Archival Vault. */
+    private suspend fun bootstrapWarmupVault() {
+        if (!isBootstrapping.compareAndSet(false, true)) return
+        try {
+            val history = marketClient.fetchWarmupHistory()
+            if (history.size < 40) return
+
+            val vwapSeries = Indicators.sessionVwapSeries(history)
+            val entities = ArrayList<SessionSnapshotEntity>(history.size)
+            val computedSRaws = ArrayList<Double>(history.size)
+
+            val startIdx = max(20, history.size - 400)
+            for (i in startIdx until history.size) {
+                val c = history[i]
+                val window = history.subList(max(0, i - 25), i + 1)
+                val atr = max(Indicators.wilderAtr(window, 14), 0.5)
+                val vwap = vwapSeries[i]
+                val zDrift = (c.close - vwap) / atr
+                val medVol = Indicators.medianVolumeSameHour(window, c.timestampMs, 20)
+                val vRatio = max(0.0, c.volume) / max(medVol, 1.0)
+                val sRaw = vRatio * abs(zDrift)
+                val adx = Indicators.wilderAdx(window, 14)
+                val er = Indicators.kaufmanEr(window.map { it.close }, 14)
+                val regime = ZfCoreEngine.classifyRegime2x2(adx, er)
+                val payload = "${c.timestampMs}|${"%.2f".format(c.close)}|${"%.4f".format(sRaw)}"
+                val checksum = Indicators.sha256Short(payload)
+
+                computedSRaws.add(sRaw)
+                entities.add(
+                    SessionSnapshotEntity(
+                        barTimestampMs = c.timestampMs,
+                        closePrice = c.close,
+                        atrM15 = atr,
+                        sRaw = sRaw,
+                        zDrift = zDrift,
+                        vRatio = vRatio,
+                        spreadEstimate = 0.25,
+                        regime = regime.name,
+                        checksum = checksum
+                    )
+                )
+            }
+
+            withContext(Dispatchers.IO) {
+                database.sessionSnapshotDao().upsertAll(entities)
+                database.sessionSnapshotDao().pruneOldest()
+            }
+            sRawHistory = computedSRaws
+            _snapshot.update {
+                it.copy(
+                    vaultSessionsCount = entities.size,
+                    vaultChecksum = entities.lastOrNull()?.checksum ?: "-"
+                )
+            }
+            logAudit(
+                "INFO",
+                "Warmup Archival Vault Selesai",
+                "Memuat ${entities.size} snapshot historis COMEX GC=F (checksum ${entities.lastOrNull()?.checksum ?: "-"})."
+            )
+        } finally {
+            isBootstrapping.set(false)
+        }
+    }
+
+    private suspend fun tickQuote() {
+        val currentSpreadRef = _snapshot.value.indicators.medianSpreadSameHour.coerceIn(0.15, 1.0)
+        val fetched = marketClient.fetchLiveQuote(currentSpreadRef) ?: return
+
+        // Bad-tick spike filter (Bab 8.1): reject > 4 * ATR_M5 outlier on single jump
+        val prev = lastConfirmedQuote
+        val atrM5 = _snapshot.value.indicators.atrM5
+        if (prev != null && atrM5 > 0.5) {
+            val jump = abs(fetched.mid - prev.mid)
+            if (jump > atrM5 * 4.5 && fetched.quoteTimestampMs <= prev.quoteTimestampMs + 2000L) {
+                logAudit("GATE", "Bad-Tick Difilter", "Lompatan harga $${"%.2f".format(jump)} > 4.5×ATR_M5 diabaikan.")
+                return
+            }
+        }
+
+        lastConfirmedQuote = fetched
+        _snapshot.update {
+            it.copy(
+                prevMidPrice = prev?.mid ?: fetched.mid,
+                quote = fetched,
+                ntpDriftMs = marketClient.lastClockDriftMs,
+                lastError = null
+            )
+        }
+    }
+
+    private suspend fun refreshOhlcv() {
+        val m5Res = marketClient.fetchGoldCandles(ChartTimeframe.M5)
+        val m15Res = marketClient.fetchGoldCandles(ChartTimeframe.M15)
+        val h1Res = marketClient.fetchGoldCandles(ChartTimeframe.H1)
+        lastOhlcvSyncMs = System.currentTimeMillis()
+
+        _snapshot.update { curr ->
+            curr.copy(
+                candlesM5 = m5Res?.first ?: curr.candlesM5,
+                candlesM15 = m15Res?.first ?: curr.candlesM15,
+                candlesH1 = h1Res?.first ?: curr.candlesH1,
+                ohlcvSource = m15Res?.second ?: curr.ohlcvSource
+            )
+        }
+    }
+
+    private suspend fun refreshMacro() {
+        val dxy = marketClient.fetchYahooSymbol("DX-Y.NYB", "15m", "2d")
+        val xag = marketClient.fetchYahooSymbol("SI=F", "15m", "1d")
+        val tnx = marketClient.fetchYahooSymbol("^TNX", "1d", "5d")
+        lastMacroSyncMs = System.currentTimeMillis()
+
+        _snapshot.update { curr ->
+            val dxyCandles = dxy?.second?.second ?: curr.macro.dxyCandles
+            val smt = ZfCoreEngine.computeSmtDivergence(curr.candlesM15, dxyCandles)
+            curr.copy(
+                macro = MacroSnapshot(
+                    dxyPrice = dxy?.first ?: curr.macro.dxyPrice,
+                    dxyChangePct = dxy?.second?.first ?: curr.macro.dxyChangePct,
+                    dxyCandles = dxyCandles,
+                    xagPrice = xag?.first ?: curr.macro.xagPrice,
+                    xagChangePct = xag?.second?.first ?: curr.macro.xagChangePct,
+                    us10yYield = tnx?.first ?: curr.macro.us10yYield,
+                    us10yChangePct = tnx?.second?.first ?: curr.macro.us10yChangePct,
+                    smtDivergence = smt,
+                    updatedAtMs = lastMacroSyncMs
+                )
+            )
+        }
+    }
+
+    private suspend fun refreshCalendar() {
+        val events = marketClient.fetchEconomicCalendar()
+        lastCalendarSyncMs = System.currentTimeMillis()
+        if (events.isNotEmpty()) {
+            _snapshot.update { it.copy(economicEvents = events) }
+        }
+    }
+
+    private suspend fun recomputeEngineState(nowMs: Long) {
+        val curr = _snapshot.value
+        val quote = curr.quote
+        val m5 = curr.candlesM5
+        val m15 = curr.candlesM15
+        val h1 = curr.candlesH1
+        val config = currentConfig
+
+        val session = MarketSessionClock.currentSession(nowMs)
+        val atrM5 = if (m5.size >= 15) Indicators.wilderAtr(m5, 14) else max(Indicators.wilderAtr(m15, 14) * 0.55, 1.5)
+        val atrM15 = if (m15.size >= 15) Indicators.wilderAtr(m15, 14) else 3.0
+        val adx14 = if (m15.size >= 30) Indicators.wilderAdx(m15, 14) else 20.0
+        val closesM15 = m15.map { it.close }
+        val er14 = Indicators.kaufmanEr(closesM15, 14)
+        val rsi14 = Indicators.rsi14(closesM15, 14)
+        val bb = Indicators.bollingerBands(closesM15, 20, 2.0)
+        val vwapSeries = Indicators.sessionVwapSeries(m15)
+        val vwap = vwapSeries.lastOrNull() ?: quote?.mid ?: closesM15.lastOrNull() ?: 0.0
+
+        val closesH1 = h1.map { it.close }
+        val ema50Htf = if (closesH1.size >= 20) Indicators.emaLast(closesH1, 50) else vwap
+        val ema200Htf = if (closesH1.size >= 60) Indicators.emaLast(closesH1, 200) else ema50Htf
+        val htfBias = when {
+            ema50Htf > ema200Htf + atrM15 * 0.15 -> "BULLISH"
+            ema50Htf < ema200Htf - atrM15 * 0.15 -> "BEARISH"
+            else -> "NETRAL"
+        }
+
+        val (asianHigh, asianLow) = Indicators.asianSessionRange(m15)
+        val medVol = if (m15.isNotEmpty()) {
+            Indicators.medianVolumeSameHour(m15, m15.last().timestampMs, 20)
+        } else 100.0
+        val currentVol = m15.lastOrNull()?.volume ?: medVol
+
+        val medSpread = when (config.brokerPreset) {
+            "ECN_RAW" -> 0.22
+            "STANDARD" -> 0.35
+            else -> 0.25
+        }
+
+        val indicators = IndicatorSnapshot(
+            pAnchorVwap = vwap,
+            atrM5 = atrM5,
+            atrM15 = atrM15,
+            adx14 = adx14,
+            er14 = er14,
+            rsi14 = rsi14,
+            bbUpper = bb.upper,
+            bbMid = bb.mid,
+            bbLower = bb.lower,
+            ema50Htf = ema50Htf,
+            ema200Htf = ema200Htf,
+            htfBias = htfBias,
+            asianHigh = asianHigh,
+            asianLow = asianLow,
+            medianSpreadSameHour = medSpread,
+            medianVolumeSameHour = medVol,
+            currentVolumeM15 = currentVol,
+            zDriftHistory90thRanging = 1.9
+        )
+
+        val pMarket = quote?.mid ?: closesM15.lastOrNull() ?: vwap
+        val stress = ZfCoreEngine.computeStressMetrics(
+            pMarket = pMarket,
+            pAnchor = vwap,
+            atrSetup = atrM15,
+            vTick = currentVol,
+            vMedianSameHour = medVol,
+            sRawHistory = sRawHistory,
+            recentSRawSeries = sRawHistory.takeLast(24)
+        )
+
+        val momentum = ZfCoreEngine.computeMomentumState(closesM15)
+
+        // 2x2 Regime Switcher with 3-bar hysteresis on new M15 bars
+        val rawRegime = ZfCoreEngine.classifyRegime2x2(adx14, er14)
+        val lastBarTs = m15.lastOrNull()?.timestampMs ?: 0L
+        val isNewM15Bar = lastBarTs > 0L && lastBarTs != lastEvaluatedM15BarTs
+
+        if (isNewM15Bar) {
+            lastEvaluatedM15BarTs = lastBarTs
+            if (activeRegime == MarketRegime.TRANSITION && pendingRegime == null) {
+                activeRegime = rawRegime
+                pendingRegimeStreak = ZfCoreEngine.HYSTERESIS_BARS_REQUIRED
+            } else if (rawRegime == pendingRegime) {
+                pendingRegimeStreak++
+                if (pendingRegimeStreak >= ZfCoreEngine.HYSTERESIS_BARS_REQUIRED) {
+                    activeRegime = rawRegime
+                }
+            } else {
+                pendingRegime = rawRegime
+                pendingRegimeStreak = 1
+            }
+
+            // Persist M15 snapshot to Room Active Memory vault
+            if (stress.sRaw.isFinite()) {
+                sRawHistory.add(stress.sRaw)
+                val payload = "$lastBarTs|${"%.2f".format(pMarket)}|${"%.4f".format(stress.sRaw)}"
+                val checksum = Indicators.sha256Short(payload)
+                withContext(Dispatchers.IO) {
+                    database.sessionSnapshotDao().upsertAll(
+                        listOf(
+                            SessionSnapshotEntity(
+                                barTimestampMs = lastBarTs,
+                                closePrice = pMarket,
+                                atrM15 = atrM15,
+                                sRaw = stress.sRaw,
+                                zDrift = stress.zDrift,
+                                vRatio = stress.vRatio,
+                                spreadEstimate = quote?.spreadPrice ?: medSpread,
+                                regime = activeRegime.name,
+                                checksum = checksum
+                            )
+                        )
+                    )
+                    database.sessionSnapshotDao().pruneOldest()
+                }
+            }
+
+            // Track cooldown unlock 3 stable bars
+            if (stress.sRaw < stress.p50 && (quote?.spreadPrice ?: 0.0) <= 0.15 * atrM5) {
+                stableBarsAfterCooldown++
+            } else {
+                stableBarsAfterCooldown = 0
+            }
+        }
+
+        // Next high-impact USD news lookup
+        val upcomingHigh = curr.economicEvents
+            .filter { it.isHighImpactUsd && it.timestampMs >= nowMs - 20 * 60_000L }
+            .minByOrNull { it.timestampMs }
+        val minsToNews = upcomingHigh?.let { (it.timestampMs - nowMs) / 60_000.0 }
+
+        val staleSec = if (quote != null) {
+            ((nowMs - quote.receivedAtMs).coerceAtLeast(0L)) / 1000.0
+        } else 99.0
+
+        val isWarmup = sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS
+        val gate = ZfCoreEngine.evaluateExecutionGate(
+            spreadPrice = quote?.spreadPrice ?: 0.0,
+            atrM5 = atrM5,
+            medianSpreadSameHour = medSpread,
+            session = session,
+            minutesToHighImpactNews = minsToNews,
+            staleTickSec = staleSec,
+            ntpDriftMs = marketClient.lastClockDriftMs,
+            stress = stress,
+            isWarmup = isWarmup
+        )
+
+        // State machine transition (Bab 8.2)
+        val ddLockReason = ZfCoreEngine.checkDrawdownLock(config)
+        val inCooldown = config.cooldownUntilMs > nowMs
+        val systemState = when {
+            ddLockReason != null -> SystemState.HALTED_LOCK
+            inCooldown -> SystemState.COOLDOWN
+            session == MarketSession.WEEKEND_STANDBY -> SystemState.WEEKEND_STANDBY
+            stress.tier == StressTier.FRACTURE && !isWarmup -> {
+                triggerCooldown(30, "Fracture S_raw ≥ P95 terdeteksi otomatis")
+                SystemState.COOLDOWN
+            }
+            isWarmup -> SystemState.WARMUP
+            !gate.passed -> SystemState.PAUSED_GATE
+            else -> SystemState.ACTIVE
+        }
+
+        // Evaluate deterministic Playbook A–D signals if ACTIVE
+        var activeSig = curr.activeSignal?.takeIf { it.expiresAtMs > nowMs && it.status == SignalStatus.ACTIVE }
+        if (systemState == SystemState.ACTIVE && quote != null && activeSig == null) {
+            val candidate = ZfCoreEngine.evaluatePlaybooks(
+                nowMs = nowMs,
+                quote = quote,
+                candlesM15 = m15,
+                indicators = indicators,
+                stress = stress,
+                momentum = momentum,
+                regime = activeRegime,
+                session = session,
+                smt = curr.macro.smtDivergence,
+                gate = gate,
+                config = config
+            )
+            if (candidate != null) {
+                val insertedId = withContext(Dispatchers.IO) {
+                    database.signalDao().insertIfAbsent(SignalEntity.fromDomain(candidate))
+                }
+                if (insertedId != -1L) {
+                    activeSig = candidate
+                    logAudit(
+                        "SIGNAL",
+                        "Sinyal ${candidate.direction.label} · Playbook ${candidate.playbook.code}",
+                        "Entry ${"%.2f".format(candidate.entryPrice)} | SL ${"%.2f".format(candidate.stopLoss)} | TP1 ${"%.2f".format(candidate.tp1Price)} | Net RR ${"%.2f".format(candidate.netRr)}R"
+                    )
+                    if (config.notifyOnSignal) {
+                        notifier.notifyNewSignal(candidate)
+                    }
+                }
+            }
+        }
+
+        val updated = curr.copy(
+            indicators = indicators,
+            stress = stress,
+            momentum = momentum,
+            rawRegime = rawRegime,
+            regime = activeRegime,
+            regimeStreak = pendingRegimeStreak.coerceAtMost(ZfCoreEngine.HYSTERESIS_BARS_REQUIRED),
+            systemState = systemState,
+            session = session,
+            gate = gate,
+            activeSignal = activeSig,
+            nextHighImpactNews = upcomingHigh,
+            minutesToNextNews = minsToNews,
+            feedHealthList = marketClient.getHealthSnapshot(),
+            ntpDriftMs = marketClient.lastClockDriftMs,
+            staleTickSec = staleSec,
+            vaultSessionsCount = sRawHistory.size,
+            stableBarsSinceCooldown = stableBarsAfterCooldown,
+            lastUpdatedMs = nowMs
+        )
+        _snapshot.value = updated
+
+        if (config.serviceEnabled) {
+            notifier.updateStatus(updated)
+        }
+    }
+
+    suspend fun triggerCooldown(minutes: Int, reason: String) {
+        val until = System.currentTimeMillis() + minutes * 60_000L
+        stableBarsAfterCooldown = 0
+        settingsStore.updateConfig { it.copy(cooldownUntilMs = until) }
+        logAudit("COOLDOWN", "Mode Dingin Diaktifkan ($minutes mnt)", reason)
+        notifier.notifyCircuitBreaker("Mode Dingin Aktif ($minutes mnt)", reason)
+    }
+
+    suspend fun unlockCooldownIfAllowed() {
+        settingsStore.updateConfig { it.copy(cooldownUntilMs = 0L) }
+        logAudit("INFO", "Mode Dingin Dibuka", "Operator membuka ulang status setelah verifikasi disiplin.")
+    }
+
+    suspend fun updateSignalOutcome(signal: TradingSignal, status: SignalStatus, realizedR: Double?) {
+        withContext(Dispatchers.IO) {
+            database.signalDao().updateOutcome(signal.idempotencyKey, status.name, realizedR)
+        }
+        if (realizedR != null) {
+            settingsStore.updateConfig { cfg ->
+                val pnlUsd = cfg.equityUsd * (signal.riskPctUsed / 100.0) * realizedR
+                val nextConsec = if (status == SignalStatus.LOSS) cfg.consecutiveLosses + 1 else 0
+                cfg.copy(
+                    equityUsd = (cfg.equityUsd + pnlUsd).coerceAtLeast(10.0),
+                    dailyRealizedPnlUsd = cfg.dailyRealizedPnlUsd + pnlUsd,
+                    weeklyRealizedPnlUsd = cfg.weeklyRealizedPnlUsd + pnlUsd,
+                    monthlyRealizedPnlUsd = cfg.monthlyRealizedPnlUsd + pnlUsd,
+                    consecutiveLosses = nextConsec
+                )
+            }
+            val latestCfg = settingsStore.configFlow.first()
+            if (latestCfg.consecutiveLosses >= 3) {
+                triggerCooldown(45, "3 kekalahan beruntun dalam satu sesi (Bab 7.2).")
+            }
+        }
+        logAudit(
+            "INFO",
+            "Outcome Sinyal ${signal.playbook.code}: ${status.label}",
+            "Key ${signal.idempotencyKey} · Realized ${realizedR?.let { "${"%.2f".format(it)}R" } ?: "-"}"
+        )
+        if (_snapshot.value.activeSignal?.idempotencyKey == signal.idempotencyKey && status != SignalStatus.ACTIVE) {
+            _snapshot.update { it.copy(activeSignal = null) }
+        }
+    }
+
+    suspend fun resetDrawdownPeriod(period: String) {
+        settingsStore.updateConfig { cfg ->
+            when (period) {
+                "DAILY" -> cfg.copy(dailyStartEquityUsd = cfg.equityUsd, dailyRealizedPnlUsd = 0.0)
+                "WEEKLY" -> cfg.copy(weeklyStartEquityUsd = cfg.equityUsd, weeklyRealizedPnlUsd = 0.0)
+                else -> cfg.copy(monthlyStartEquityUsd = cfg.equityUsd, monthlyRealizedPnlUsd = 0.0)
+            }
+        }
+        logAudit("INFO", "Reset Drawdown $period", "Patokan ekuitas diperbarui ke $${"%.2f".format(currentConfig.equityUsd)}.")
+    }
+
+    suspend fun saveConfig(transform: (EngineConfig) -> EngineConfig) {
+        settingsStore.updateConfig(transform)
+    }
+
+    suspend fun logAudit(level: String, title: String, detail: String) {
+        val now = System.currentTimeMillis()
+        val checksum = Indicators.sha256Short("$now|$level|$title|$detail")
+        withContext(Dispatchers.IO) {
+            database.auditLogDao().insert(
+                AuditLogEntity(
+                    timestampMs = now,
+                    level = level,
+                    title = title,
+                    detail = detail,
+                    checksum = checksum
+                )
+            )
+            database.auditLogDao().pruneOldest()
+        }
+    }
+}

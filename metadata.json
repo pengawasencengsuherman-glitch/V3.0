@@ -1,0 +1,6 @@
+{
+  "name": "Zuhri XAU V3",
+  "description": "Terminal sinyal live XAUUSD 24/5 berbasis Zuhri Formalism V3.0 dengan feed gratis multi-sumber, gate eksekusi DST-aware, dan kalkulator lot Volatility Parity.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

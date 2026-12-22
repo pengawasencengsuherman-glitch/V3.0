@@ -1,0 +1,474 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.core.AuditLogItem
+import com.example.core.EngineConfig
+import com.example.core.EngineSnapshot
+import com.example.core.MarketSessionClock
+import com.example.core.ZfCoreEngine
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.components.TerminalCard
+import com.example.ui.theme.AmberDim
+import com.example.ui.theme.AmberGate
+import com.example.ui.theme.BullionGold
+import com.example.ui.theme.CrimsonDim
+import com.example.ui.theme.CrimsonSell
+import com.example.ui.theme.CyanDim
+import com.example.ui.theme.ElevatedGraphite
+import com.example.ui.theme.EmeraldBuy
+import com.example.ui.theme.EmeraldDim
+import com.example.ui.theme.GoldContainer
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.IceCyan
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.InkTertiary
+import com.example.ui.theme.MonoFont
+import com.example.ui.theme.VoidObsidian
+import java.util.Locale
+import kotlin.math.abs
+
+@Composable
+fun ControlScreen(
+    snapshot: EngineSnapshot,
+    config: EngineConfig,
+    auditLogs: List<AuditLogItem>,
+    nowTickMs: Long,
+    onToggleService: (Boolean) -> Unit,
+    onUpdateConfig: ((EngineConfig) -> EngineConfig) -> Unit,
+    onTriggerCooldown: (Int) -> Unit,
+    onUnlockCooldown: () -> Unit,
+    onResetDrawdown: (String) -> Unit,
+    onOpenBlueprint: () -> Unit
+) {
+    val inCooldown = config.cooldownUntilMs > nowTickMs
+    val cooldownRemainMs = (config.cooldownUntilMs - nowTickMs).coerceAtLeast(0L)
+
+    val dailyDdPct = if (config.dailyStartEquityUsd > 0) {
+        ((config.dailyRealizedPnlUsd + config.currentFloatingPnlUsd) / config.dailyStartEquityUsd) * 100.0
+    } else 0.0
+    val weeklyDdPct = if (config.weeklyStartEquityUsd > 0) {
+        ((config.weeklyRealizedPnlUsd + config.currentFloatingPnlUsd) / config.weeklyStartEquityUsd) * 100.0
+    } else 0.0
+    val monthlyDdPct = if (config.monthlyStartEquityUsd > 0) {
+        ((config.monthlyRealizedPnlUsd + config.currentFloatingPnlUsd) / config.monthlyStartEquityUsd) * 100.0
+    } else 0.0
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("control_screen_list"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. 24/5 Always-On Engine Preferences
+        item {
+            TerminalCard {
+                SectionHeader(
+                    title = "Operasi 24/5 & Notifikasi",
+                    badge = if (config.serviceEnabled) "ON 24/5" else "UI ONLY",
+                    badgeColor = if (config.serviceEnabled) EmeraldBuy else AmberGate
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                SettingToggleRow(
+                    title = "Monitor Latar Belakang 24/5",
+                    subtitle = "Foreground Service (dataSync) hemat baterai; tidur otomatis saat tutup akhir pekan.",
+                    checked = config.serviceEnabled,
+                    testTag = "service_toggle_switch",
+                    onCheckedChange = onToggleService
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingToggleRow(
+                    title = "Notifikasi Sinyal Prioritas Tinggi",
+                    subtitle = "Getar & bunyi saat Playbook A–D terverifikasi atau Mode Dingin aktif.",
+                    checked = config.notifyOnSignal,
+                    testTag = "notif_toggle_switch",
+                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnSignal = enabled) } }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text("Interval Polling Quote (Detik)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(2 to "2 dtk (Cepat)", 3 to "3 dtk (Standar)", 5 to "5 dtk (Hemat)").forEach { (sec, label) ->
+                        val selected = config.pollingIntervalSec == sec
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clickable { onUpdateConfig { it.copy(pollingIntervalSec = sec) } },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) GoldContainer else ElevatedGraphite,
+                                border = BorderStroke(1.dp, if (selected) BullionGold else HairlineBorder)
+                            ) {
+                                Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) BullionGold else InkSecondary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text("Preset Biaya Broker", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    BrokerChip("ECN RAW ($7)", config.brokerPreset == "ECN_RAW", Modifier.weight(1f)) {
+                        onUpdateConfig { it.copy(brokerPreset = "ECN_RAW", commissionRtPerLot = 7.0, slippageBufferUsd = 0.20) }
+                    }
+                    BrokerChip("STANDARD ($0)", config.brokerPreset == "STANDARD", Modifier.weight(1f)) {
+                        onUpdateConfig { it.copy(brokerPreset = "STANDARD", commissionRtPerLot = 0.0, slippageBufferUsd = 0.35) }
+                    }
+                }
+            }
+        }
+
+        // 2. Mode Dingin (Hard Cooldown Bab 7.2)
+        item {
+            TerminalCard(borderColor = if (inCooldown) CrimsonSell else HairlineBorder) {
+                SectionHeader(
+                    title = "Mode Dingin (Bab 7.2)",
+                    badge = if (inCooldown) MarketSessionClock.formatCountdown(cooldownRemainMs) else "SIAP",
+                    badgeColor = if (inCooldown) CrimsonSell else EmeraldBuy
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (inCooldown) {
+                        "Entry baru terkunci. Syarat buka: timer selesai & 3 bar M15 stabil (${snapshot.stableBarsSinceCooldown}/3)."
+                    } else {
+                        "Aktif otomatis saat S_raw ≥ P95 atau 3 kekalahan beruntun (Saat ini: ${config.consecutiveLosses}/3)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (inCooldown) {
+                        Button(
+                            onClick = onUnlockCooldown,
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberGate, contentColor = VoidObsidian),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("unlock_cooldown_button")
+                        ) {
+                            Text("Buka Kunci Manual (Override)", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onTriggerCooldown(30) },
+                            border = BorderStroke(1.dp, IceCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("cooldown_30_button")
+                        ) {
+                            Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = IceCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Bekukan 30 mnt", color = IceCyan)
+                        }
+                        OutlinedButton(
+                            onClick = { onTriggerCooldown(60) },
+                            border = BorderStroke(1.dp, CrimsonSell.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("cooldown_60_button")
+                        ) {
+                            Text("Bekukan 60 mnt", color = CrimsonSell)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Drawdown Locks (Daily -2%, Weekly -5%, Monthly -10%)
+        item {
+            TerminalCard {
+                SectionHeader(title = "Kunci Drawdown Berlapis (Bab 7.1)")
+                Spacer(modifier = Modifier.height(10.dp))
+                DrawdownRow("Harian", dailyDdPct, ZfCoreEngine.DAILY_DD_LOCK_PCT) { onResetDrawdown("DAILY") }
+                Spacer(modifier = Modifier.height(8.dp))
+                DrawdownRow("Mingguan", weeklyDdPct, ZfCoreEngine.WEEKLY_DD_LOCK_PCT) { onResetDrawdown("WEEKLY") }
+                Spacer(modifier = Modifier.height(8.dp))
+                DrawdownRow("Bulanan", monthlyDdPct, ZfCoreEngine.MONTHLY_DD_LOCK_PCT) { onResetDrawdown("MONTHLY") }
+            }
+        }
+
+        // 4. Weekly USD Economic Calendar (Free FairEconomy JSON)
+        item {
+            TerminalCard {
+                SectionHeader(
+                    title = "Kalender Berita USD (Pekan Ini)",
+                    badge = "${snapshot.economicEvents.size} EVENT",
+                    badgeColor = BullionGold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                if (snapshot.economicEvents.isEmpty()) {
+                    Text(
+                        text = "Belum ada data kalender dari FairEconomy. Akan diperbarui otomatis setiap 15 menit.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        snapshot.economicEvents.take(8).forEach { ev ->
+                            val isHigh = ev.isHighImpactUsd
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isHigh) CrimsonDim.copy(alpha = 0.45f) else ElevatedGraphite)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Event,
+                                    contentDescription = null,
+                                    tint = if (isHigh) CrimsonSell else IceCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(ev.title, style = MaterialTheme.typography.bodySmall, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "${MarketSessionClock.formatWibShortDateTime(ev.timestampMs)} · Est ${ev.forecast} · Prev ${ev.previous}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                        color = InkTertiary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                StatusPill(
+                                    text = ev.impact.uppercase(),
+                                    color = if (isHigh) CrimsonSell else AmberGate,
+                                    bgColor = if (isHigh) CrimsonDim else AmberDim
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Blueprint Reference Launcher
+        item {
+            TerminalCard(
+                modifier = Modifier
+                    .clickable { onOpenBlueprint() }
+                    .testTag("open_blueprint_card"),
+                borderColor = BullionGold.copy(alpha = 0.4f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = BullionGold, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text("Ringkasan Blueprint ZF-Core V3.0", style = MaterialTheme.typography.titleSmall, color = BullionGold, fontWeight = FontWeight.Bold)
+                            Text("10 Bab kanonis & daftar aturan V16.x yang dipensiunkan", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                        }
+                    }
+                    StatusPill("BUKA", BullionGold, GoldContainer)
+                }
+            }
+        }
+
+        // 6. Immutable Audit Log
+        item {
+            SectionHeader(title = "Audit Log Sistem (Room Vault)", badge = "${auditLogs.size}")
+        }
+        items(auditLogs.take(20), key = { it.id }) { log ->
+            val col = when (log.level) {
+                "SIGNAL" -> EmeraldBuy
+                "COOLDOWN", "ERROR" -> CrimsonSell
+                "GATE" -> AmberGate
+                else -> IceCyan
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ElevatedGraphite)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                StatusPill(log.level, col, col.copy(alpha = 0.14f))
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(log.title, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(MarketSessionClock.formatWibTime(log.timestampMs), style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkTertiary)
+                    }
+                    Text(log.detail, style = MaterialTheme.typography.labelSmall, color = InkSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (log.checksum.isNotBlank()) {
+                        Text("hash:${log.checksum}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkTertiary)
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ElevatedGraphite)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = InkPrimary, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = VoidObsidian,
+                checkedTrackColor = BullionGold,
+                uncheckedThumbColor = InkSecondary,
+                uncheckedTrackColor = HairlineBorder
+            )
+        )
+    }
+}
+
+@Composable
+private fun BrokerChip(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = if (selected) GoldContainer else ElevatedGraphite,
+            border = BorderStroke(1.dp, if (selected) BullionGold else HairlineBorder)
+        ) {
+            Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(label, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = if (selected) BullionGold else InkSecondary, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawdownRow(
+    label: String,
+    currentPct: Double,
+    limitPct: Double,
+    onReset: () -> Unit
+) {
+    val usedRatio = if (currentPct < 0) (abs(currentPct) / abs(limitPct)).toFloat().coerceIn(0f, 1f) else 0f
+    val barColor = when {
+        usedRatio >= 0.9f -> CrimsonSell
+        usedRatio >= 0.5f -> AmberGate
+        else -> EmeraldBuy
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ElevatedGraphite)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("$label (Batas ${String.format(Locale.US, "%.1f%%", limitPct)})", style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = String.format(Locale.US, "%+.2f%%", currentPct),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFont),
+                    color = barColor,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable { onReset() }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reset $label", tint = IceCyan, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        LinearProgressIndicator(
+            progress = { usedRatio },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(4.dp)),
+            color = barColor,
+            trackColor = CyanDim
+        )
+    }
+}

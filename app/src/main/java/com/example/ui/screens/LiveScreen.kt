@@ -1,0 +1,656 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.core.ChartTimeframe
+import com.example.core.EngineConfig
+import com.example.core.EngineSnapshot
+import com.example.core.MarketSessionClock
+import com.example.core.SignalDirection
+import com.example.core.SignalStatus
+import com.example.core.SmtDivergenceState
+import com.example.core.TradingSignal
+import com.example.ui.components.LiveCandlestickChart
+import com.example.ui.components.MetricCell
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.components.TerminalCard
+import com.example.ui.components.regimeColor
+import com.example.ui.components.stressTierColor
+import com.example.ui.components.systemStateColors
+import com.example.ui.theme.AmberDim
+import com.example.ui.theme.AmberGate
+import com.example.ui.theme.BullionGold
+import com.example.ui.theme.CarbonSurface
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.CrimsonDim
+import com.example.ui.theme.CrimsonSell
+import com.example.ui.theme.CyanDim
+import com.example.ui.theme.ElevatedGraphite
+import com.example.ui.theme.EmeraldBuy
+import com.example.ui.theme.EmeraldDim
+import com.example.ui.theme.GoldContainer
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.IceCyan
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.InkTertiary
+import com.example.ui.theme.MonoFont
+import com.example.ui.theme.VoidObsidian
+import java.util.Locale
+
+@Composable
+fun LiveScreen(
+    snapshot: EngineSnapshot,
+    config: EngineConfig,
+    selectedTimeframe: ChartTimeframe,
+    nowTickMs: Long,
+    onSelectTimeframe: (ChartTimeframe) -> Unit,
+    onMarkSignalOutcome: (TradingSignal, SignalStatus, Double?) -> Unit,
+    onOpenEngineTab: () -> Unit,
+    onOpenControlTab: () -> Unit
+) {
+    val quote = snapshot.quote
+    val tickDelta = if (quote != null && snapshot.prevMidPrice != null) {
+        quote.mid - snapshot.prevMidPrice
+    } else 0.0
+
+    val priceFlashColor by animateColorAsState(
+        targetValue = when {
+            tickDelta > 0.001 -> EmeraldBuy
+            tickDelta < -0.001 -> CrimsonSell
+            else -> ChampagneGold
+        },
+        animationSpec = tween(durationMillis = 320),
+        label = "price_flash"
+    )
+
+    val (stateFg, stateBg) = systemStateColors(snapshot.systemState)
+    val candles = when (selectedTimeframe) {
+        ChartTimeframe.M5 -> snapshot.candlesM5
+        ChartTimeframe.M15 -> snapshot.candlesM15
+        ChartTimeframe.H1 -> snapshot.candlesH1
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("live_screen_list"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Live Hero Quote Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = CarbonSurface,
+                border = BorderStroke(1.dp, BullionGold.copy(alpha = 0.28f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(GoldContainer.copy(alpha = 0.45f), CarbonSurface)
+                            )
+                        )
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "XAUUSD",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ChampagneGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            StatusPill(
+                                text = quote?.source?.shortLabel ?: "OFFLINE",
+                                color = if (quote != null) EmeraldBuy else AmberGate,
+                                bgColor = if (quote != null) EmeraldDim else AmberDim,
+                                showDot = true
+                            )
+                        }
+                        StatusPill(
+                            text = snapshot.systemState.shortLabel,
+                            color = stateFg,
+                            bgColor = stateBg,
+                            showDot = true,
+                            modifier = Modifier.testTag("system_state_pill")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Column {
+                            Text(
+                                text = quote?.let { String.format(Locale.US, "$%.2f", it.mid) } ?: "$—.—",
+                                style = MaterialTheme.typography.displaySmall.copy(fontFamily = MonoFont),
+                                color = priceFlashColor,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = quote?.let {
+                                    val profileNote = if (it.isEstimatedSpread) "est." else it.spreadProfile
+                                    String.format(
+                                        Locale.US,
+                                        "Bid %.2f · Ask %.2f · %dms (%s)",
+                                        it.bid, it.ask, it.latencyMs, profileNote
+                                    )
+                                } ?: "Menghubungkan ke Swissquote / Gold-API…",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = InkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "SPREAD",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkTertiary
+                            )
+                            val spreadPctAtr = if (quote != null && snapshot.indicators.atrM5 > 0.0) {
+                                (quote.spreadPrice / snapshot.indicators.atrM5) * 100.0
+                            } else 0.0
+                            Text(
+                                text = quote?.let { String.format(Locale.US, "$%.2f", it.spreadPrice) } ?: "—",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFont),
+                                color = if (spreadPctAtr <= 15.0) EmeraldBuy else CrimsonSell
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.1f%% ATR_M5", spreadPctAtr),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = if (spreadPctAtr <= 15.0) InkSecondary else CrimsonSell
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = HairlineBorder)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // DST-aware session & dual clock strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = BullionGold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = snapshot.session.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (snapshot.session.isTradable) BullionGold else AmberGate,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "${MarketSessionClock.formatNyTime(nowTickMs)} ET · ${MarketSessionClock.formatWibTime(nowTickMs)} WIB",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                            color = InkSecondary,
+                            maxLines = 1
+                        )
+                    }
+
+                    if (snapshot.lastError != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AmberDim)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = AmberGate,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Failover aktif: ${snapshot.lastError}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberGate,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Active Signal OR Confluence Guard Card
+        item {
+            val sig = snapshot.activeSignal
+            if (sig != null) {
+                ActiveSignalCard(
+                    signal = sig,
+                    nowTickMs = nowTickMs,
+                    onExecuted = { onMarkSignalOutcome(sig, SignalStatus.EXECUTED, null) },
+                    onDismiss = { onMarkSignalOutcome(sig, SignalStatus.EXPIRED, null) }
+                )
+            } else {
+                ConfluenceStandbyCard(
+                    snapshot = snapshot,
+                    config = config,
+                    onOpenEngineTab = onOpenEngineTab
+                )
+            }
+        }
+
+        // 3. Interactive Candlestick Chart
+        item {
+            TerminalCard(contentPadding = 12) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "GRAFIK LIVE & OVERLAY VWAP",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = InkSecondary
+                        )
+                        Text(
+                            text = "Sumber OHLCV: ${snapshot.ohlcvSource.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkTertiary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ChartTimeframe.entries.forEach { tf ->
+                            val selected = tf == selectedTimeframe
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectTimeframe(tf) }
+                                    .padding(horizontal = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (selected) GoldContainer else ElevatedGraphite)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = tf.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                        color = if (selected) BullionGold else InkSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LiveCandlestickChart(
+                    candles = candles,
+                    livePrice = quote?.mid,
+                    activeSignal = snapshot.activeSignal
+                )
+            }
+        }
+
+        // 4. Regime & Stress Quick Strip
+        item {
+            TerminalCard {
+                SectionHeader(
+                    title = "Telemetri ZF-Core V3.0",
+                    badge = snapshot.regime.shortLabel,
+                    badgeColor = regimeColor(snapshot.regime)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricCell(
+                        label = "S_raw / P95",
+                        value = String.format(Locale.US, "%.2f", snapshot.stress.sRaw),
+                        valueColor = stressTierColor(snapshot.stress.tier),
+                        subtext = "P95: ${String.format(Locale.US, "%.2f", snapshot.stress.p95)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricCell(
+                        label = "z_drift",
+                        value = String.format(Locale.US, "%+.2fσ", snapshot.stress.zDrift),
+                        valueColor = if (kotlin.math.abs(snapshot.stress.zDrift) >= 1.8) AmberGate else InkPrimary,
+                        subtext = "V_ratio ${String.format(Locale.US, "%.2f×", snapshot.stress.vRatio)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricCell(
+                        label = "HTF Bias",
+                        value = snapshot.indicators.htfBias,
+                        valueColor = when (snapshot.indicators.htfBias) {
+                            "BULLISH" -> EmeraldBuy
+                            "BEARISH" -> CrimsonSell
+                            else -> InkSecondary
+                        },
+                        subtext = "ATR15 $${String.format(Locale.US, "%.1f", snapshot.indicators.atrM15)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 5. Macro Proxy & SMT Divergence Strip
+        item {
+            TerminalCard {
+                SectionHeader(
+                    title = "Makro & Korelasi Emas",
+                    badge = if (snapshot.macro.smtDivergence == SmtDivergenceState.NONE) "SELARAS" else "SMT",
+                    badgeColor = if (snapshot.macro.smtDivergence == SmtDivergenceState.NONE) EmeraldBuy else AmberGate
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricCell(
+                        label = "DXY",
+                        value = snapshot.macro.dxyPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
+                        subtext = snapshot.macro.dxyChangePct?.let { String.format(Locale.US, "%+.2f%%", it) },
+                        valueColor = IceCyan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricCell(
+                        label = "XAGUSD",
+                        value = snapshot.macro.xagPrice?.let { String.format(Locale.US, "$%.2f", it) } ?: "—",
+                        subtext = snapshot.macro.xagChangePct?.let { String.format(Locale.US, "%+.2f%%", it) },
+                        valueColor = InkPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricCell(
+                        label = "US10Y",
+                        value = snapshot.macro.us10yYield?.let { String.format(Locale.US, "%.2f%%", it) } ?: "—",
+                        subtext = snapshot.macro.us10yChangePct?.let { String.format(Locale.US, "%+.2f%%", it) },
+                        valueColor = BullionGold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                // Next Tier-1 USD News alert bar
+                val nextNews = snapshot.nextHighImpactNews
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ElevatedGraphite)
+                        .clickable { onOpenControlTab() }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "BERITA MERAH USD BERIKUTNYA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkTertiary
+                        )
+                        Text(
+                            text = nextNews?.title ?: "Tidak ada berita Tier-1 terdekat",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    if (nextNews != null) {
+                        val diffMs = (nextNews.timestampMs - nowTickMs).coerceAtLeast(0L)
+                        StatusPill(
+                            text = MarketSessionClock.formatCountdown(diffMs),
+                            color = if (diffMs <= 30 * 60_000L) CrimsonSell else BullionGold,
+                            bgColor = if (diffMs <= 30 * 60_000L) CrimsonDim else GoldContainer
+                        )
+                    } else {
+                        StatusPill(text = "AMAN", color = EmeraldBuy, bgColor = EmeraldDim)
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun ActiveSignalCard(
+    signal: TradingSignal,
+    nowTickMs: Long,
+    onExecuted: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isBuy = signal.direction == SignalDirection.BUY
+    val accent = if (isBuy) EmeraldBuy else CrimsonSell
+    val accentBg = if (isBuy) EmeraldDim else CrimsonDim
+    val remainingMs = (signal.expiresAtMs - nowTickMs).coerceAtLeast(0L)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_signal_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = accentBg.copy(alpha = 0.55f),
+        border = BorderStroke(1.5.dp, accent)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (isBuy) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "SINYAL ${signal.direction.label} · PLAYBOOK ${signal.playbook.code}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = accent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${signal.playbook.title} · ${signal.idempotencyKey}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                            color = InkSecondary
+                        )
+                    }
+                }
+                StatusPill(
+                    text = "TTL ${MarketSessionClock.formatCountdown(remainingMs)}",
+                    color = ChampagneGold,
+                    bgColor = GoldContainer
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricCell("ENTRY", String.format(Locale.US, "%.2f", signal.entryPrice), Modifier.weight(1f), InkPrimary)
+                MetricCell("STOP LOSS", String.format(Locale.US, "%.2f", signal.stopLoss), Modifier.weight(1f), CrimsonSell)
+                MetricCell("TP1 (50%)", String.format(Locale.US, "%.2f", signal.tp1Price), Modifier.weight(1f), EmeraldBuy)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MetricCell("TP2 RUNNER", String.format(Locale.US, "%.2f", signal.tp2Price), Modifier.weight(1f), EmeraldBuy)
+                MetricCell("NET RR", String.format(Locale.US, "%.2fR", signal.netRr), Modifier.weight(1f), BullionGold)
+                MetricCell("LOT AMAN", String.format(Locale.US, "%.2f", signal.suggestedLots), Modifier.weight(1f), IceCyan, "${String.format(Locale.US, "%.2f%%", signal.riskPctUsed)} risk")
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = signal.rationale,
+                style = MaterialTheme.typography.bodySmall,
+                color = InkPrimary
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = onExecuted,
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = VoidObsidian),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("mark_executed_button")
+                ) {
+                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tandai Eksekusi", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(1.dp, HairlineBorder),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("dismiss_signal_button")
+                ) {
+                    Text("Lewati", color = InkSecondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfluenceStandbyCard(
+    snapshot: EngineSnapshot,
+    config: EngineConfig,
+    onOpenEngineTab: () -> Unit
+) {
+    val gate = snapshot.gate
+    val passedCount = gate.items.count { it.passed }
+    val totalCount = gate.items.size
+    val accent = when {
+        gate.passed -> EmeraldBuy
+        snapshot.systemState.name == "COOLDOWN" || snapshot.systemState.name == "HALTED_LOCK" -> CrimsonSell
+        else -> AmberGate
+    }
+
+    TerminalCard(
+        borderColor = accent.copy(alpha = 0.45f),
+        modifier = Modifier.clickable { onOpenEngineTab() }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = if (gate.passed) Icons.Rounded.CheckCircle else Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = if (gate.passed) "SIAP EKSEKUSI · MENUNGGU TRIGGER" else "FILTER PROTEKSI AKTIF",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (gate.passed) {
+                            "Rezim ${snapshot.regime.shortLabel} · Risk Cap ${String.format(Locale.US, "%.2f%%", minOf(config.baseRiskPct, snapshot.stress.tier.riskCapPct) * snapshot.regime.riskMultiplier)}"
+                        } else {
+                            gate.blockingReasons.firstOrNull() ?: "Memvalidasi kondisi pasar 24/5…"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            StatusPill(
+                text = "$passedCount/$totalCount GATE",
+                color = if (passedCount == totalCount) EmeraldBuy else AmberGate,
+                bgColor = if (passedCount == totalCount) EmeraldDim else AmberDim
+            )
+        }
+    }
+}

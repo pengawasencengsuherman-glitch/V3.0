@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zuhri Formalism V3.0 — Master Lengkap</title>
+  <style>
+    :root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --bg:#f8fafc; --gold:#9a6b1e; --paper:#ffffff; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color:var(--ink); background:var(--bg); line-height:1.6; }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 32px 24px 72px; background:var(--paper); }
+    header { border-bottom: 2px solid var(--gold); padding-bottom: 20px; margin-bottom: 32px; }
+    .kicker { font-size:12px; font-weight:600; color:var(--gold); text-transform:uppercase; letter-spacing:0.06em; }
+    h1 { font-size:30px; line-height:1.2; margin:8px 0; }
+    h2 { font-size:21px; margin:40px 0 14px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+    h3 { font-size:19px; margin:8px 0 6px; }
+    h4 { font-size:15px; margin:18px 0 6px; }
+    p { font-size:14px; margin:0 0 10px; color:#1e293b; }
+    .lead { color:var(--muted); margin-bottom:16px; }
+    .meta { font-size:12px; color:var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .tag { font-size:12px; font-weight:500; color:var(--gold); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+    .print-bar { display:flex; justify-content:flex-end; gap:10px; margin-bottom:18px; }
+    .btn { background:var(--gold); color:#fff; border:none; padding:8px 14px; border-radius:6px; font-size:13px; font-weight:600; cursor:pointer; }
+    .summary-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin:18px 0; }
+    .kpi { border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:#f8fafc; }
+    .kpi .num { font-size:24px; font-weight:700; font-family: ui-monospace, monospace; margin-top:4px; }
+    .card { border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:12px; page-break-inside: avoid; }
+    .snippet { font-family: ui-monospace, monospace; font-size:12px; background:#f1f5f9; padding:8px 10px; border-radius:6px; }
+    .formula { border:1px solid var(--line); background:#f8fafc; border-radius:8px; padding:12px 14px; margin:10px 0; page-break-inside: avoid; }
+    .formula pre { margin:6px 0; white-space:pre-wrap; font-family: ui-monospace, monospace; font-size:13px; font-weight:600; }
+    .small { font-size:12.5px; color:var(--muted); margin:0; }
+    .callout { border:1px solid #cbd5e1; background:#f8fafc; padding:10px 14px; border-radius:8px; font-size:13px; margin:12px 0; }
+    .chapter { border-top:1px solid var(--line); padding-top:24px; margin-top:24px; }
+    table { width:100%; border-collapse:collapse; margin:12px 0; font-size:12.5px; page-break-inside:auto; }
+    th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+    th { background:#f1f5f9; font-weight:600; }
+    pre.code { background:#0f172a; color:#f1f5f9; padding:16px; border-radius:8px; overflow-x:auto; font-size:12px; line-height:1.5; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    ul { padding-left:20px; font-size:14px; }
+    li { margin-bottom:5px; }
+    @media print {
+      body { background:#fff; }
+      .wrap { padding:0; max-width:none; }
+      .print-bar { display:none; }
+      pre.code { white-space:pre-wrap; font-size:10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="print-bar">
+      <button class="btn" onclick="window.print()">Cetak / Simpan PDF</button>
+    </div>
+    <header>
+      <div class="kicker">Dokumen Kanonis Tunggal · Offline Master Edition</div>
+      <h1>Zuhri Formalism — XAUUSD Hardened (V3.0)</h1>
+      <p class="lead">Hasil audit kuantitatif menyeluruh, penyempurnaan matematis, blueprint 10 bab bebas konflik, dan kode implementasi lengkap (Python, MQL5, JSON Config). Tanggal kompilasi: 2026-12-22.</p>
+      <div class="summary-grid">
+        <div class="kpi"><div class="meta">Total Temuan</div><div class="num">18</div></div>
+        <div class="kpi"><div class="meta">Bloker Kritis Selesai</div><div class="num">3</div></div>
+        <div class="kpi"><div class="meta">Bab Kanonis V3.0</div><div class="num">10</div></div>
+        <div class="kpi"><div class="meta">Status Dokumen</div><div class="num" style="font-size:16px; color:#15803d;">Siap Backtest</div></div>
+      </div>
+    </header>
+
+    <h2>1. Anatomi Sambungan Dokumen Sumber (Baris 1–229)</h2>
+    <table>
+      <thead><tr><th>Baris</th><th>Sumber</th><th>Status</th><th>Ringkasan</th><th>Tindakan V3.0</th></tr></thead>
+      <tbody>
+      <tr>
+        <td class="mono">1–84</td>
+        <td>V2.0 (Bab 1–7)</td>
+        <td><strong>DIPERBAIKI</strong></td>
+        <td>Kerangka institusional yang kuat: hierarki MTF, Execution Realism, S_idx adaptif, Regime Switcher, inverse sizing, Time-Stop, Mode Dingin, dan anti-overfitting.</td>
+        <td>Dipertahankan sebagai tulang punggung utama V3.0, lalu diperkeras dengan rumus lot eksak, perbaikan DST New York, penghapusan saturasi clip(), dan matriks rezim 2×2.</td>
+      </tr>
+      <tr>
+        <td class="mono">85–91</td>
+        <td>V16.0 (fragmen Bab 2)</td>
+        <td><strong>YATIM</strong></td>
+        <td>Kalimat dimulai mendadak di tengah paragraf (&quot;Order Book tercatat secara instan...&quot;). Bab 1 dan judul Bab 2.1 hilang total; mengandung referensi fiktif &quot;Time-Lock 2326&quot;.</td>
+        <td>Dikarantina. Konsep valid (normalisasi jitter, sinkronisasi waktu, checksum paket) ditulis ulang sebagai spesifikasi rekayasa nyata di Bab 8 V3.0.</td>
+      </tr>
+      <tr>
+        <td class="mono">93–137</td>
+        <td>V16.0 (Bab 3–5)</td>
+        <td><strong>KONFLIK</strong></td>
+        <td>Menimpa penomoran Bab 3–5 V2.0. Mengandung kontradiksi risiko fatal: ZF-Score &gt; 0.8 memerintahkan volume BESAR, berlawanan 180° dengan V2.0.</td>
+        <td>Aturan sizing V16.0 dibatalkan mutlak. Kekeliruan unit Decay_t, tanda negatif V_abs, dan klaim ekstremum d²P/dt² = 0 dikoreksi di Bab 3 &amp; Lampiran Bab 10.</td>
+      </tr>
+      <tr>
+        <td class="mono">139–178</td>
+        <td>V16.0 / V16.2-OMNI</td>
+        <td><strong>KONFLIK</strong></td>
+        <td>Mengklaim feed Tier-1 EBS/Reuters/Bloomberg 200 pair simultan, arbitrase lintas bursa instan, simbol tak terdefinisi Re_z &lt; 1, serta istilah fiktif Spectral Echo/Handover.</td>
+        <td>Disederhanakan ke realitas infrastruktur XAUUSD (ECN/MT5/FIX + proksi volume COMEX GC) dan dipisahkan dari narasi fiksi. Protokol gagal-aman dikonsolidasikan ke Bab 7.</td>
+      </tr>
+      <tr>
+        <td class="mono">180–202</td>
+        <td>V16.3 (Bab 8)</td>
+        <td><strong>DIPERBAIKI</strong></td>
+        <td>Ide validasi silang memori sesi dan deteksi Resonance Mismatch sangat baik, namun SLA 10ms dan re-training otomatis 24 jam tanpa validasi OOS berisiko memicu overfitting.</td>
+        <td>Disempurnakan menjadi prosedur Audit Drift Out-of-Sample &amp; Roll-Forward terukur di Bab 8 dan Bab 9 V3.0 (dengan ambang statistik jelas, bukan re-training buta).</td>
+      </tr>
+      <tr>
+        <td class="mono">204–205</td>
+        <td>Prompt Yatim</td>
+        <td><strong>YATIM</strong></td>
+        <td>Potongan instruksi obrolan lama yang menempel di antara Bab 8 dan Bab 9 meminta daftar 10 pair naik dan 10 pair turun untuk 10 hari ke depan.</td>
+        <td>Dikeluarkan dari dokumen spesifikasi inti. Blueprint tidak boleh mengklaim ramalan pasar langsung tanpa feed harga real-time yang terverifikasi.</td>
+      </tr>
+      <tr>
+        <td class="mono">207–229</td>
+        <td>V16.3-AUTO (Bab 9)</td>
+        <td><strong>DIPERBAIKI</strong></td>
+        <td>Skema retensi dan pruning 30 hari tidak konsisten dengan jendela rolling percentile V2.0 yang mensyaratkan 60–90 sesi historis!</td>
+        <td>Retensi active memory dinaikkan menjadi minimal 120 sesi (untuk mendukung jendela P95 90 sesi + buffer walk-forward), lalu cold archive tanpa kehilangan data audit.</td>
+      </tr></tbody>
+    </table>
+
+    <h2>2. Matriks Lengkap 18 Temuan Audit</h2>
+    
+      <div class="card">
+        <div class="meta">ZF-AUD-01 · Kritis · Risiko Fatal · Baris 60–65 vs 132–134 (V2.0 Bab 5.1 vs V16.0 Bab 5.3) → Target Bab 5.1 &amp; Lampiran 10.1</div>
+        <h4>Kontradiksi Fatal: Position Sizing Naik Saat Risiko Ekstrem</h4>
+        <p class="snippet">V2.0: &quot;Ekstrem (P80–P95) → 0.10%–0.25% (Defensive)&quot;. V16.0: &quot;ZF-Score &gt; 0.8: Volume besar (kondisi kritis, linear, prediktif).&quot;</p>
+        <p><strong>Analisis:</strong> Dua bab dalam dokumen yang sama memberi perintah berlawanan 180°. Mengalokasikan lot besar saat stres struktural &gt; 0.8 tepat menjelang keruntuhan likuiditas akan melipatgandakan slippage dan memicu Margin Call / drawdown katastropik.</p>
+        <p><strong>Perbaikan V3.0:</strong> Hapus total aturan sizing V16.0 Bab 5.3. Tetapkan satu hukum tunggal di seluruh sistem: alokasi risiko berbanding terbalik terhadap persentil S_raw (Normal ≤ 1.00%, Menengah ≤ 0.50%, Ekstrem ≤ 0.25%, Fracture ≥ P95 = 0% HALT).</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-02 · Kritis · Matematika · Baris 31–38 (V2.0 Bab 3.2 &amp; 3.3) → Target Bab 3.2 &amp; 3.3</div>
+        <h4>Konstanta k Tidak Terdefinisi &amp; Bug Saturasi clip(..., 0, 1)</h4>
+        <p class="snippet">S_idx = clip((V_ratio * |z_drift|) / k, 0, 1) — tanpa definisi nilai k, lalu dipakai untuk menghitung persentil P50, P80, P95.</p>
+        <p><strong>Analisis:</strong> Konstanta k tidak pernah diberi rumus maupun nilai awal, sehingga persamaan tidak dapat diimplementasikan. Lebih buruk lagi, pemotongan keras clip(x, 0, 1) menumpuk semua outlier berita ke angka 1.0 — membuat P80 dan P95 menjadi rata (flat) dan merusak deteksi anomali nyata.</p>
+        <p><strong>Perbaikan V3.0:</strong> Pisahkan indeks mentah dari indeks tampilan: hitung S_raw = V_ratio × |z_drift| (tanpa clip, opsional winsorisasi log1p) untuk seluruh peringkat persentil bergulir P50/P80/P95. Untuk tampilan [0,1), gunakan normalisasi monotonik S_norm = tanh(S_raw / k_dyn) di mana k_dyn = P90(S_raw, N=90).</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-03 · Kritis · Risiko Fatal · Baris 59–67 (V2.0 Bab 5.1) → Target Bab 5.2</div>
+        <h4>Rumus Eksak Ukuran Lot (Volatility Parity) Belum Ada</h4>
+        <p class="snippet">Hanya mencantumkan rentang persen risiko (0.50%–1.00%) dan batas korelasi 1.5%, tanpa persamaan konversi ke lot XAUUSD.</p>
+        <p><strong>Analisis:</strong> Tanpa rumus lot yang memasukkan Contract Size (100 oz vs 10 oz mini), lot_step broker, buffer slippage, dan komisi round-turn, eksekusi live berisiko melebihi batas risiko aktual hingga 2×–10× pada akun kecil atau saat SL pendek.</p>
+        <p><strong>Perbaikan V3.0:</strong> Standarisasi rumus: Lots = floor_step( (Equity × Risk%) / ((|Entry − SL| + Slippage_Buffer) × ContractSize + Commission_per_Lot) ). Wajib cek min_lot, max_lot, free margin, dan cap eksposur gabungan ≤ 1.5%.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-04 · Tinggi · Matematika · Baris 46, 123–126, 135 (V2.0 Bab 4 &amp; V16.0 Bab 4.4) → Target Bab 3.5</div>
+        <h4>Kesalahan Kalkulus: d²P/dt² = 0 Bukan Titik Balik (Ekstremum)</h4>
+        <p class="snippet">&quot;Ketika turunan kedua bernilai nol, energi decay atau expansion telah mencapai titik jenuh... sinyal deterministik pembalikan.&quot;</p>
+        <p><strong>Analisis:</strong> Secara kalkulus, d²P/dt² = 0 adalah titik belok (inflection point) — tempat kecepatan |dP/dt| justru MAKSIMUM, bukan nol! Menyebutnya sebagai titik jenuh pembalikan dapat memicu counter-trend entry di tengah momentum impuls terkuat.</p>
+        <p><strong>Perbaikan V3.0:</strong> Gunakan kriteria lengkap momentum exhaustion berbasis turunan diskret terhalus (EMA/Savitzky-Golay): (1) kecepatan melambat |dP/dt| menurun, (2) percepatan berlawanan arah sign(d²P/dt²) = −sign(dP/dt), dan (3) wajib konfirmasi BOS/CHoCH pada body candle tertutup.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-05 · Tinggi · Matematika · Baris 111–122 (V16.0 Bab 4.2 &amp; 4.3) → Target Lampiran 10.1</div>
+        <h4>Kesalahan Dimensi Decay_t &amp; Kemungkinan Nilai Negatif ZF-Score</h4>
+        <p class="snippet">Decay_t = Integral(0..t)[λ * Dres] dt (&quot;dalam persen&quot;); ZFscore = (Vabs / Vtotal) * tanh(Dres) dengan Vabs = selisih volume vs rata-rata 24 jam.</p>
+        <p><strong>Analisis:</strong> Pertama, mengintegrasikan persen terhadap hari menghasilkan satuan (%·hari), bukan persen penurunan harga. Kedua, saat volume di bawah rata-rata, Vabs bernilai negatif sehingga ZF-Score menjadi negatif; mencampur flow (volume 24h) dengan stock (volume antrean order book) juga tidak valid secara dimensi.</p>
+        <p><strong>Perbaikan V3.0:</strong> Pensiunkan rumus Decay_t dan ZF-Score V16.0 untuk XAUUSD. Jika ingin mengukur tekanan terakumulasi, gunakan indeks diskret tak berdimensi StressImpulse_t = Σ α^(t−i) · S_raw,i dengan faktor peluruhan eksponensial α ∈ (0,1).</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-06 · Tinggi · Mikrostruktur · Baris 4 vs 93–102, 155–160 (V2.0 Bab 1 vs V16.0 Bab 3 &amp; V16.2 Bab 7) → Target Bab 1.2 &amp; Bab 8.1</div>
+        <h4>Klaim Order Book Terpusat Bertentangan dengan Pasar OTC Spot XAUUSD</h4>
+        <p class="snippet">V2.0 menyatakan XAUUSD &quot;tanpa order book terpusat&quot;, namun V16.0/V16.2 mewajibkan Depth Mapping global, deteksi spoofing, &amp; data EBS/Bloomberg 200 pair.</p>
+        <p><strong>Analisis:</strong> Pasar spot emas bersifat terfragmentasi di puluhan LP/ECN. Data DoM pada broker ritel/MT5 hanya merepresentasikan sebagian kecil likuiditas internal broker tersebut, sehingga metrik spoofing &amp; order cancellation rate tidak reliabel sebagai sinyal pasar global.</p>
+        <p><strong>Perbaikan V3.0:</strong> Gunakan hierarki sumber data realistis: (1) feed bid/ask &amp; tick-volume primer broker eksekusi untuk Execution Realism, (2) proksi volume &amp; open interest terpusat dari COMEX Gold Futures (GC) untuk konfirmasi institusional, dan (3) DXY/US10Y Real Yield untuk filter makro.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-07 · Tinggi · Eksekusi · Baris 14–15 (V2.0 Bab 2.2) → Target Bab 2.2</div>
+        <h4>Bug Waktu Rollover Statis (04.00–05.30 WIB) Mengabaikan DST AS</h4>
+        <p class="snippet">&quot;Kunci eksekusi otomatis pada jam pergantian hari server broker (sekitar 04.00–05.30 WIB).&quot;</p>
+        <p><strong>Analisis:</strong> Penutupan sesi NY (17:00 America/New_York) bergeser 1 jam antara EDT (musim panas AS = 04:00 WIB) dan EST (musim dingin AS = 05:00 WIB). Aturan statis 04:00–05.30 WIB membuka celah 30–60 menit rollover tanpa proteksi di musim dingin.</p>
+        <p><strong>Perbaikan V3.0:</strong> Ikat seluruh jendela sesi, Killzone, dan Rollover Blackout ke zona waktu IANA `America/New_York` dan `Europe/London` (bukan jam WIB/server statis). Blokir entry baru mulai 16:50–18:15 ET (DST-aware otomatis).</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-08 · Tinggi · Matematika · Baris 39–44 (V2.0 Bab 3.4) → Target Bab 3.4</div>
+        <h4>Zona Mati &amp; Konflik Matriks pada Regime Switcher (ADX vs ER)</h4>
+        <p class="snippet">Trending: ADX &gt; 25 &amp; ER &gt; 0.35. Ranging: ADX &lt; 20 &amp; ER &lt; 0.25. Zona Transisi: di antara keduanya.</p>
+        <p><strong>Analisis:</strong> Kondisi silang seperti ADX = 30 dengan ER = 0.18 (tren berisik/whipsaw ekstrem) atau ADX = 16 dengan ER = 0.45 (awal breakout senyap) semuanya dilebur ke &quot;Zona Transisi&quot; tanpa arah playbook, ditambah tidak adanya histeresis menyebabkan flip-flop sinyal setiap candle.</p>
+        <p><strong>Perbaikan V3.0:</strong> Definisikan matriks 2×2 lengkap (Trending Bersih, Ranging Bersih, Choppy/Whipsaw = HALT mean-reversion &amp; breakout, Early Expansion = hanya Playbook D retest) plus histeresis konfirmasi minimal 3 candle berturut-turut pada timeframe setup (M15/H1).</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-09 · Tinggi · Data &amp; Keandalan · Baris 34 vs 220 (V2.0 Bab 3.3 vs V16.3-AUTO Bab 9.3) → Target Bab 8.4 &amp; Bab 9.1</div>
+        <h4>Konflik Retensi Memori: Pruning 30 Hari vs Rolling Percentile 90 Sesi</h4>
+        <p class="snippet">V2.0: &quot;distribusi S_idx selama N = 60–90 sesi terakhir&quot;. V16.3-AUTO: &quot;Data berusia lebih dari 30 hari wajib dihapus dari active memory.&quot;</p>
+        <p><strong>Analisis:</strong> Menghapus data berusia &gt; 30 hari kalender (~21–22 hari trading) otomatis memusnahkan bahan baku distribusi N = 60–90 sesi, membuat kalkulasi persentil P50/P80/P95 pincang atau gagal berjalan.</p>
+        <p><strong>Perbaikan V3.0:</strong> Naikkan retensi active memory minimal 120 sesi trading (~6 bulan kalender) untuk metrik ringkas harian/M15 (OHLC, ATR, spread, S_raw). Data tick mentah tetap dapat dikompresi/dipindah ke cold storage setelah 30 hari.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-10 · Tinggi · Struktur Dokumen · Baris 1–229 (khususnya 85, 93, 104, 128, 139, 152) (Seluruh Dokumen) → Target Bab 1–10 Kanonis V3.0</div>
+        <h4>Duplikasi Penomoran Bab &amp; Sambungan Fragmen Yatim</h4>
+        <p class="snippet">Terdapat dua Bab 3, dua Bab 4, dua Bab 5, dua Bab 6, dua Bab 7; baris 85 mulai di tengah kalimat tanpa Bab 2.1.</p>
+        <p><strong>Analisis:</strong> Dokumen hasil tempel-sambung beberapa versi (V2.0, V16.0, V16.2-OMNI, V16.3, V16.3-AUTO) tidak layak dijadikan acuan tunggal pengembangan MQL5/Python maupun audit tim risiko karena menimbulkan rujukan silang yang rancu.</p>
+        <p><strong>Perbaikan V3.0:</strong> Rombak menjadi satu spesifikasi kanonis bernomor tunggal 10 Bab (ZF-Core V3.0). Seluruh riwayat V16.x dipindahkan secara rapi ke Lampiran 10 sebagai arsip perbandingan.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-11 · Sedang · Matematika · Baris 55 (V2.0 Bab 4 (Playbook C)) → Target Bab 4.3</div>
+        <h4>Ambang Statis |z_drift| &gt;= 2.0 Bertentangan dengan Prinsip Adaptif</h4>
+        <p class="snippet">Playbook C — Mean Reversion: &quot;|z_drift| &gt;= 2.0 tanpa rilis berita merah.&quot;</p>
+        <p><strong>Analisis:</strong> Di Bab 3 penulis mengkritik ambang statis, namun Playbook C kembali mengunci angka mati 2.0. Saat rezim pasar tenang, 2.0 terlalu jarang tercapai; saat rezim volatil tinggi, 2.0 terlalu sering tersentuh dan memicu entry melawan arus.</p>
+        <p><strong>Perbaikan V3.0:</strong> Ganti ambang statis menjadi syarat ganda adaptif: |z_drift| ≥ max(1.8, P90(|z_drift|, 60 sesi mode Ranging)) dengan konfirmasi candle close kembali di dalam band 2.0σ atau divergensi RSI terkonfirmasi.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-12 · Sedang · Eksekusi · Baris 45–58 (V2.0 Bab 4) → Target Bab 4.1–4.4</div>
+        <h4>Playbook A–D Kurang Spesifikasi Trigger, Expiry, &amp; Invalidation</h4>
+        <p class="snippet">Deskripsi konseptual (pullback OB/FVG, wick rejection, retest batas range) tanpa syarat batas numerik kedaluwarsa pending order.</p>
+        <p><strong>Analisis:</strong> Untuk trader manusia atau bot otomatis, kurangnya definisi numerik (rasio wick minimum, batas kedaluwarsa order, jumlah candle validasi retest, jarak SL minimum, dan RR bersih minimum pasca-biaya) menyebabkan eksekusi subjektif dan hasil backtest tidak konsisten.</p>
+        <p><strong>Perbaikan V3.0:</strong> Lengkapi matriks spesifikasi deterministik untuk setiap Playbook A–D: Kondisi Rezim, Syarat Sesi, Syarat Entry Numerik, Invalidasi Eksak, Masa Berlaku Pending Order (TTL), Minimum Net RR setelah biaya ≥ 1.35R, dan Target Partial/Final.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-13 · Sedang · Eksekusi · Baris 14–23 (V2.0 Bab 2.2 &amp; 2.4) → Target Bab 2.4 &amp; Bab 6.3</div>
+        <h4>Tidak Ada Aturan Posisi Terbuka Saat Berita Merah / Rollover</h4>
+        <p class="snippet">Menyebut auto-pause 15–30 menit sebelum/sesudah berita &amp; Swap Guard, tetapi tidak mengatur nasib posisi yang sudah terbuka.</p>
+        <p><strong>Analisis:</strong> Memblokir entry baru tidak melindungi posisi lama dari pelebaran spread 10× atau gap CPI/FOMC/NFP yang dapat menembus SL dengan slippage jauh di luar risiko awal 1%.</p>
+        <p><strong>Perbaikan V3.0:</strong> Tambahkan matriks aksi posisi terbuka: sebelum T−15 menit berita Tier-1, bila profit ≥ +0.8R tutup partial 50% &amp; geser SL ke BE+cost; bila masih di bawah +0.5R pertimbangkan flat sebelum rilis; dilarang memperlebar SL saat berita/rollover.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-14 · Sedang · Operasional · Baris 9–13, 74–77 (V2.0 Bab 2 &amp; Bab 6) → Target Bab 7.3 &amp; Bab 8.2</div>
+        <h4>Ketiadaan Failsafe Teknis (Stale-Tick, Slippage Cap, Idempotency)</h4>
+        <p class="snippet">Tidak memuat batas timeout koneksi tick, toleransi deviasi slippage (points), pengecekan stop/freeze level broker, atau pencegahan order ganda.</p>
+        <p><strong>Analisis:</strong> Pada sistem live otomatis (MQL5/Python/FIX), kegagalan koneksi VPS, reqoute loop, atau duplikasi sinyal saat lag lebih sering merusak akun dibandingkan kesalahan analisis strategi.</p>
+        <p><strong>Perbaikan V3.0:</strong> Tambahkan gerbang kesehatan infrastruktur: Stale-Tick Timeout &gt; 5 detik = HALT entry, NTP Clock Drift &lt; 250ms, Max Deviation = min(0.10×ATR_M5, max_pts), broker FreezeLevel/StopLevel validation, Idempotency Key unik per setup, dan Max 1 order per candle LTF.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-15 · Sedang · Data &amp; Keandalan · Baris 201 (V16.3 Bab 8 (Catatan Arsitek)) → Target Bab 9.4</div>
+        <h4>Aturan Re-Training Otomatis 24 Jam Berisiko Memicu Overfitting</h4>
+        <p class="snippet">&quot;Jika ditemukan divergensi ekstrem... AI wajib melakukan re-training model parametrik dalam waktu 24 jam.&quot;</p>
+        <p><strong>Analisis:</strong> Mengkalibrasi ulang parameter langsung setelah beberapa hari anomali berita akan menyesuaikan model terhadap noise sesaat (recency bias / curve-fitting), tepat sebelum pasar kembali normal.</p>
+        <p><strong>Perbaikan V3.0:</strong> Pisahkan &quot;circuit breaker operasional&quot; (reaksi cepat: hentikan/kurangi risiko) dari &quot;kalibrasi parameter&quot; (reaksi lambat &amp; terkontrol: hanya boleh mengganti parameter jika versi baru lulus Walk-Forward + OOS blind test + 2× Cost Stress Test).</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-16 · Sedang · Eksekusi · Baris 12, 27–34, 72–73 (V2.0 Bab 2, 3, 5.2) → Target Bab 3.1 &amp; Bab 6.2</div>
+        <h4>Detail Time-Stop &amp; Definisi Periode Indikator Belum Spesifik</h4>
+        <p class="snippet">ATR_M5, ATR_n, median_m, ER(n), dan Time-Stop &quot;mis. 6–10 candle M15&quot; belum diberi nilai default terstandar.</p>
+        <p><strong>Analisis:</strong> Perbedaan metode smoothing ATR (Wilder RMA vs SMA) atau panjang jendela ER (n=10 vs n=20) dapat mengubah keputusan rezim dan SL hingga 25% antar implementasi backtest.</p>
+        <p><strong>Perbaikan V3.0:</strong> Kunci nilai kanonis default (dapat diuji sensitivitasnya lewat Walk-Forward): ATR_M5 = Wilder RMA(14), ATR_setup M15 = Wilder RMA(14), median_spread = rolling median 20 sesi pada jam-yang-sama, median_m V_tick = 20 bar M15 sejenis, ER = 14 bar, ADX = Wilder(14), Time-Stop = 8 candle M15 (2 jam) bila MFE &lt; +0.5R.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-17 · Kebersihan · Kontradiksi Versi · Baris 89, 137, 142, 148–150, 171–173 (V16.0 / V16.2 Bab 2, 5, 6, 7) → Target Lampiran 10.2</div>
+        <h4>Istilah Non-Kuantitatif &amp; Simbol Tak Terdefinisi (Re_z, Time-Lock 2326)</h4>
+        <p class="snippet">&quot;Time-Lock 2326&quot;, &quot;Spectral Echo&quot;, &quot;Spectral Handover&quot;, &quot;meditasi resonansi&quot;, &quot;fase laminar (Re_z &lt; 1)&quot;.</p>
+        <p><strong>Analisis:</strong> Istilah naratif/metaforis dan simbol matematika tanpa definisi (Re_z tidak pernah memiliki rumus di seluruh teks) mengaburkan batas antara spesifikasi teknis yang dapat diaudit dan dokumen fiksi/filosofis.</p>
+        <p><strong>Perbaikan V3.0:</strong> Pindahkan seluruh metafora ke Lampiran Arsip Konseptual. Dalam spesifikasi V3.0 produksi, ganti dengan istilah teknik auditable: sinkronisasi UTC/NTP, audit kausal anti look-ahead bias, cooldown 30–60 menit tanpa intervensi, dan verifikasi S_raw &lt; P50 selama 3 bar beruntun.</p>
+      </div>
+      <div class="card">
+        <div class="meta">ZF-AUD-18 · Kebersihan · Struktur Dokumen · Baris 204–205 (Sisipan antara Bab 8 &amp; Bab 9) → Target Lampiran 10.3</div>
+        <h4>Instruksi Yatim &quot;Prediksi 10 Pairs Forex 10 Hari&quot; Menempel di Dokumen</h4>
+        <p class="snippet">&quot;Instruksi. Hitung pakai buku besar ZF. Tampilkan tabel 10 pairs forex prediksi yang akan naik dalam 10 hari...&quot;</p>
+        <p><strong>Analisis:</strong> Prompt ini adalah sisa instruksi obrolan yang tidak termasuk dalam arsitektur XAUUSD. Lebih penting lagi, menghasilkan tabel prediksi 10-hari tanpa data pasar live yang terhubung akan menciptakan data fiktif (halusinasi) yang berbahaya bila dipakai trading.</p>
+        <p><strong>Perbaikan V3.0:</strong> Hapus dari badan utama blueprint. Sediakan penjelasan tegas di Lampiran 10.3 bahwa proyeksi multi-pair hanya sah dijalankan oleh skrip pipeline live dengan data OHLCV/spread terverifikasi — gunakan Kalkulator &amp; Stress Simulator pada aplikasi ini untuk pengujian deterministik.</p>
+      </div>
+
+    <h2>3. Peta Penggantian Istilah &amp; Rumus Legacy V16.x</h2>
+    <table>
+      <thead><tr><th>Istilah / Rumus Lama</th><th>Sumber</th><th>Padanan Operasional V3.0</th><th>Alasan Kuantitatif</th></tr></thead>
+      <tbody>
+      <tr>
+        <td class="mono">Time-Lock 2326</td>
+        <td>V16.0 / V16.2 Bab 2.3, 6.4, 7.5</td>
+        <td class="mono">UTC Monotonic Clock + NTP Sync (drift &lt; 250ms) &amp; Anti Look-Ahead Bias Audit</td>
+        <td>Menjamin urutan waktu event linear &amp; mencegah kebocoran data masa depan di backtest.</td>
+      </tr>
+      <tr>
+        <td class="mono">Spectral Echo &amp; Handover</td>
+        <td>V16.0 Bab 6.4 &amp; V16.2 Bab 7.5</td>
+        <td class="mono">Out-of-Sample Walk-Forward Verification &amp; Immutable Session Log</td>
+        <td>Validasi harus berdasarkan data historis objektif, bukan klaim proyeksi masa depan.</td>
+      </tr>
+      <tr>
+        <td class="mono">Re_z &lt; 1 (Bilangan Reynolds ZF)</td>
+        <td>V16.0 Bab 6.1</td>
+        <td class="mono">S_raw &lt; P50 selama 3 bar M15 berturut-turut &amp; Spread ≤ 0.15 × ATR_M5</td>
+        <td>Mengganti simbol tak terdefinisi dengan kondisi penghentian cooldown yang terukur.</td>
+      </tr>
+      <tr>
+        <td class="mono">ZF-Score &gt; 0.8 = Volume Besar</td>
+        <td>V16.0 Bab 5.3</td>
+        <td class="mono">Inversi Risiko: S_raw ≥ P80 → Defensive (0.10%–0.25%), ≥ P95 → HALT (0%)</td>
+        <td>Menyelaraskan ukuran posisi dengan prinsip survival &amp; volatility parity.</td>
+      </tr>
+      <tr>
+        <td class="mono">Decay_t = ∫[λ · Dres] dt</td>
+        <td>V16.0 Bab 4.2</td>
+        <td class="mono">StressImpulse_t = Σ α^(t−i) · S_raw,i (α = 0.85, tak berdimensi)</td>
+        <td>Menghilangkan inkonsistensi dimensi (%·hari) pada integral V16.0.</td>
+      </tr>
+      <tr>
+        <td class="mono">Meditasi Resonansi (30 menit)</td>
+        <td>V16.0 Bab 6.3</td>
+        <td class="mono">Hard Cooldown Timer 30–60 menit + Checklist Disiplin Wajib sebelum unlock</td>
+        <td>Menjadikan kontrol psikologis dapat ditegakkan secara otomatis pada antarmuka eksekusi.</td>
+      </tr></tbody>
+    </table>
+
+    <h2>4. Blueprint Kanonis 10 Bab — ZF-Core V3.0</h2>
+    <article class="chapter"><div class="meta">Bab 1 · Diperkeras · V2.0 Bab 1 + Konsolidasi Mikrostruktur V16.0 Bab 3</div><h3>Ontologi, Mikrostruktur OTC &amp; Arsitektur Multi-Timeframe</h3><p class="lead">Landasan struktur pasar XAUUSD spot terfragmentasi dan hirarki 3 lapisan waktu.</p><section><h4>1.1. Realitas Mikrostruktur XAUUSD Spot <span class="tag">· Diperbaiki</span></h4><p>Emas spot (XAUUSD) diperdagangkan secara Over-The-Counter (OTC) melalui jaringan penyedia likuiditas terfragmentasi tanpa order book terpusat global. Oleh sebab itu, harga sangat sensitif terhadap transisi sesi global (Asia–London–New York), imbal hasil riil AS (US 10Y TIPS Yield), Indeks Dolar (DXY), arus lindung nilai geopolitik, dan stop-hunt di sekitar level likuiditas mayor.</p><p>Karena tidak ada Level-2 order book tunggal untuk XAUUSD spot, klaim &quot;Global Spoofing Detection&quot; maupun &quot;EBS/Bloomberg Order Book tunggal&quot; dari draf V16.x dipensiunkan. Sistem V3.0 memisahkan data eksekusi aktual dari data konteks makro.</p><table><thead><tr><th>Lapisan Data</th><th>Sumber Realistis</th><th>Fungsi dalam ZF-Core V3.0</th></tr></thead><tbody><tr><td>Harga &amp; Biaya Eksekusi</td><td>Broker ECN / MT5 / cTrader / FIX Feed</td><td>Perhitungan spread riil, ATR lokal, slippage, SL/TP, dan trigger entry</td></tr><tr><td>Proksi Volume Institusional</td><td>COMEX Gold Futures (GC) bila tersedia, atau Tick-Volume ter-normalisasi jam</td><td>Perhitungan V_ratio &amp; konfirmasi partisipasi breakout/sweep</td></tr><tr><td>Konteks Makro &amp; Korelasi</td><td>DXY, US 10Y Real Yield, XAGUSD</td><td>Validasi bias HTF, deteksi SMT Divergence, dan cap korelasi</td></tr><tr><td>Kalender Ekonomi</td><td>Feed terjadwal berdampak tinggi AS (CPI, NFP, PCE, FOMC, Powell)</td><td>Pemicu News Circuit Breaker &amp; manajemen posisi terbuka</td></tr></tbody></table></section><section><h4>1.2. Hierarki 3 Lapisan Waktu (Multi-Timeframe Alignment) <span class="tag">· Dipertahankan</span></h4><p>Sinyal hanya sah apabila selaras lintas tiga lapisan waktu. Ketidakselarasan memaksa penurunan ukuran risiko atau pembatalan setup.</p><ul><li>HTF Context (H4 – Daily): Menentukan bias arah makro (EMA 50/200 &amp; struktur swing), keselarasan DXY/Real Yield, serta kolam likuiditas mayor (Weekly/Daily High-Low).</li><li>MTF Setup (M15 – H1): Menghitung P_anchor (Session VWAP / Volume-Weighted EMA), rentang Asian Session, Order Block (OB) / Fair Value Gap (FVG), serta klasifikasi Rezim (Bab 3.4).</li><li>LTF Trigger (M1 – M5): Eksekusi presisi berbasis Liquidity Sweep + Reclaim, BOS/CHoCH pada penutupan body candle (bukan sumbu semata), dan lolos Execution Realism Gate.</li></ul></section></article><article class="chapter"><div class="meta">Bab 2 · Diperkeras · V2.0 Bab 2 (perbaikan DST NY + aksi posisi aktif)</div><h3>Execution Realism Engine &amp; Sinkronisasi Waktu DST-Aware</h3><p class="lead">Gerbang filter kelayakan eksekusi untuk melindungi ekspektasi positif di akun live.</p><section><h4>2.1. Guard Rasio Spread terhadap ATR &amp; Median Sesi <span class="tag">· Diperbaiki</span></h4><p>Seluruh perhitungan volatilitas lokal menggunakan Wilder RMA ATR periode 14. Pembandingan median spread wajib dilakukan terhadap jam-yang-sama dalam 20 sesi terakhir (intraday seasonality) agar sesi Asia tidak salah dianggap anomali.</p>
+            <div class="formula">
+              <div class="meta">Blokir Market Order</div>
+              <pre>Spread_curr &gt; 0.15 × ATR_M5(14)   ATAU   Spread_curr &gt; 2.5 × MedianSpread_sameHour(20d)</pre>
+              <p class="small">Jika salah satu bernilai benar, market order diblokir otomatis (status: Liquidity Void Guard). Limit order hanya diizinkan bila jarak ke target ≥ 4 × biaya spread.</p>
+            </div></section><section><h4>2.2. Rollover Blackout Berbasis Zona Waktu IANA (DST-Aware) <span class="tag">· Diperbaiki</span></h4><p>Mengganti aturan statis 04.00–05.30 WIB (rawan salah saat perubahan DST AS/Eropa) dengan jangkar waktu kanonis Amerika Serikat (America/New_York).</p><table><thead><tr><th>Jendela Waktu (Kanonis)</th><th>Patokan DST-Aware</th><th>Aturan Operasional</th></tr></thead><tbody><tr><td>Rollover Blackout</td><td>16:50 – 18:15 America/New_York</td><td>BLOKIR semua entry baru &amp; perlebar pemantauan spread (setara ~03:50–05:15 WIB saat EDT / 04:50–06:15 WIB saat EST).</td></tr><tr><td>Asia (Akumulasi)</td><td>19:00 – 02:00 America/New_York</td><td>Tandai Asian High/Low. Dilarang mengejar breakout. Hanya Playbook C bila Ranging bersih &amp; spread normal.</td></tr><tr><td>London Killzone</td><td>02:00 – 05:00 America/New_York</td><td>Fokus Playbook B (Liquidity Sweep / Judas Swing di luar Asian Range) &amp; awal tren.</td></tr><tr><td>LDN–NY Overlap (Utama)</td><td>08:00 – 11:30 America/New_York</td><td>Jendela eksekusi primer: likuiditas terdalam, slippage terendah, prioritas Playbook A, B, dan D.</td></tr><tr><td>NY Late / Drain</td><td>13:00 – 16:50 America/New_York</td><td>Turunkan prioritas entry baru; fokus manajemen trailing &amp; Time-Stop posisi terbuka.</td></tr></tbody></table></section><section><h4>2.3. Macro Event Gate, SMT Divergence &amp; Swap Guard <span class="tag">· Diperbaiki</span></h4><p>Selain memblokir entry baru 30 menit sebelum hingga 15–30 menit sesudah rilis berita Tier-1 AS (CPI, NFP, PCE, FOMC, Testimoni The Fed), V3.0 menetapkan protokol tegas bagi posisi yang sudah terbuka.</p><ul><li>Posisi Terbuka Sebelum Berita Tier-1 (T−15 menit): Jika profit berjalan ≥ +0.8R, tutup 50% dan geser SL ke Breakeven + komisi. Jika &lt; +0.5R, tutup penuh atau kurangi risiko hingga ≤ 0.25% untuk menghindari gap slippage.</li><li>SMT Divergence Check (XAUUSD vs DXY): Jika DXY mencetak Lower Low baru namun XAUUSD gagal mencetak Higher High (atau sebaliknya), turunkan skor keyakinan &amp; pangkas alokasi risiko 50% atau batalkan setup.</li><li>Swap-Adjusted Net RR Guard: Untuk posisi yang melewati rollover 17:00 ET (termasuk triple swap Rabu), biaya swap bersih + komisi + 2× slippage estimasi wajib dikurangkan dari potensi TP sebelum memeriksa syarat Net RR ≥ 1.35.</li></ul></section></article><article class="chapter"><div class="meta">Bab 3 · Revisi Mayor · V2.0 Bab 3 + Koreksi Matematis V16.0 Bab 4</div><h3>Formulasi Matematis Adaptif (ZF-Core V3.0)</h3><p class="lead">Menghilangkan konstanta undefined k, saturasi clip(), kesalahan dimensi Decay_t, dan kekeliruan turunan kedua.</p><section><h4>3.1. Normalized Topological Drift (z_drift) <span class="tag">· Diperbaiki</span></h4><p>Parameter default dikunci agar hasil reproduksi antara riset Python dan eksekusi MQL5 identik 100%.</p>
+            <div class="formula">
+              <div class="meta">Topological Drift Ternormalisasi</div>
+              <pre>z_drift(t) = (P_market(t) − P_anchor(t)) / ATR_setup(14)</pre>
+              <p class="small">P_anchor = Session VWAP (atau Volume-Weighted EMA(50) bila feed volume tidak tersedia). ATR_setup = Wilder RMA(14) pada timeframe M15 (default). Nilai z_drift bersifat tak berdimensi (unit ATR).</p>
+            </div></section><section><h4>3.2. Volume Ratio &amp; Unclamped Stress Index (S_raw) <span class="tag">· Diperbaiki</span></h4><p>Bug terbesar V2.0 (konstanta k tanpa definisi dan pemotongan clip() yang merusak persentil P95) diperbaiki dengan memisahkan S_raw (untuk pemeringkatan persentil) dari S_norm (untuk visualisasi skala 0–1).</p>
+            <div class="formula">
+              <div class="meta">Volume Ratio Tersesuaikan Jam</div>
+              <pre>V_ratio(t) = V_tick(t) / max(1, Median_sameHour(V_tick, 20 sesi))</pre>
+              <p class="small">Membandingkan tick volume saat ini terhadap median jam-yang-sama 20 sesi terakhir sehingga lonjakan normal saat pembukaan NY tidak terbaca sebagai anomali palsu.</p>
+            </div>
+            <div class="formula">
+              <div class="meta">Raw Stress Index (Dasar Persentil — Tanpa Clip)</div>
+              <pre>S_raw(t) = V_ratio(t) × |z_drift(t)|</pre>
+              <p class="small">Tidak pernah dipotong keras (unclamped) agar urutan ekor distribusi tetap murni saat terjadi berita besar.</p>
+            </div>
+            <div class="formula">
+              <div class="meta">Normalized Stress Index (Visualisasi 0–1)</div>
+              <pre>S_norm(t) = tanh(S_raw(t) / k_dyn),   dengan  k_dyn = P90(S_raw, N=90 sesi)</pre>
+              <p class="small">Konstanta k_dyn dihitung dinamis dari persentil ke-90 historis S_raw (N=90 sesi, minimal 60 sesi warm-up).</p>
+            </div>
+            <div class="formula">
+              <div class="meta">Stress Impulse Akumulatif (Pengganti Decay_t V16.0)</div>
+              <pre>StressImpulse(t) = Σ_{i=0..M} α^i · S_raw(t−i),   α = 0.85</pre>
+              <p class="small">Menggantikan integral V16.0 yang salah dimensi (%·hari) menjadi peluruhan eksponensial diskret tak berdimensi.</p>
+            </div></section><section><h4>3.3. Ambang Persentil Bergulir (Adaptive Percentile Gates) <span class="tag">· Dipertahankan</span></h4><p>Distribusi S_raw dievaluasi menggunakan jendela N = 60–90 sesi terakhir (active memory wajib ≥ 120 sesi agar tidak terpotong oleh pruning 30 hari V16.3-AUTO).</p><table><thead><tr><th>Status Stres</th><th>Kondisi Persentil S_raw</th><th>Dampak Sistem</th></tr></thead><tbody><tr><td>Laminar / Normal</td><td>S_raw &lt; P50</td><td>Alokasi risiko penuh baseline (0.50% – 1.00%) bila HTF &amp; sesi selaras.</td></tr><tr><td>Moderat / Expansion</td><td>P50 ≤ S_raw &lt; P80</td><td>Selektif (0.25% – 0.50%). Wajib searah tren H4 &amp; konfirmasi DXY.</td></tr><tr><td>Tinggi / Defensive</td><td>P80 ≤ S_raw &lt; P95</td><td>Defensif (0.10% – 0.25%). Dilarang averaging down; ketatkan trailing.</td></tr><tr><td>Topological Fracture</td><td>S_raw ≥ P95</td><td>KILL SWITCH (0% risiko): batalkan semua pending order, masuk Mode Dingin.</td></tr></tbody></table></section><section><h4>3.4. Matriks Regime Switcher 2×2 dengan Histeresis <span class="tag">· Baru di V3.0</span></h4><p>Menutup zona mati pada V2.0 (seperti ADX tinggi namun ER rendah) serta mencegah flip-flop rezim setiap candle melalui syarat konfirmasi 3 bar berturut-turut pada M15.</p>
+            <div class="formula">
+              <div class="meta">Kaufman Efficiency Ratio (ER_14)</div>
+              <pre>ER_14(t) = |P_t − P_{t−14}| / Σ_{i=0..13} |P_{t−i} − P_{t−i−1}|</pre>
+              <p class="small">Rentang 0 (murni bolak-balik / noise) hingga 1 (pergerakan lurus sempurna). ADX_14 menggunakan Wilder RMA.</p>
+            </div><table><thead><tr><th>ADX_14 \ ER_14</th><th>ER ≤ 0.25 (Berisik)</th><th>0.25 &lt; ER &lt; 0.35 (Netral)</th><th>ER ≥ 0.35 (Efisien)</th></tr></thead><tbody><tr><td>ADX ≥ 25 (Kuat)</td><td>Choppy / Whipsaw — HALT Mean Rev &amp; Breakout; risiko maks 25% hanya Sweep A+</td><td>Transisi Tren — Risiko 50%; hanya Playbook A searah HTF</td><td>TRENDING BERSIH — Aktifkan Playbook A &amp; D; matikan C</td></tr><tr><td>20 ≤ ADX &lt; 25</td><td>Transisi Range — Risiko 50%; hanya Sweep B terkonfirmasi</td><td>Netral — Hanya setup kualitas A+ risiko 50%</td><td>Early Expansion — Aktifkan Playbook D (retest saja)</td></tr><tr><td>ADX &lt; 20 (Lemah)</td><td>RANGING BERSIH — Aktifkan Playbook B &amp; C; matikan Breakout</td><td>Transisi Range — Risiko 50%; tunggu ekstrem z_drift</td><td>Breakout Senyap — Waspada; hanya Playbook D pasca-retest</td></tr></tbody></table></section><section><h4>3.5. Koreksi Kalkulus Momentum Exhaustion (dP/dt &amp; d²P/dt²) <span class="tag">· Diperbaiki</span></h4><p>V16.0 keliru menyamakan d²P/dt² = 0 dengan titik balik harga. Dalam fisika dan matematika, d²P/dt² = 0 adalah titik belok di mana kecepatan pergerakan harga berada di puncak maksimum.</p>
+            <div class="formula">
+              <div class="meta">Syarat Deselerasi Momentum (Diskret pada EMA-3 Close)</div>
+              <pre>v_t = P_smooth(t) − P_smooth(t−1);   a_t = v_t − v_{t−1};   Deselerasi Valid ⟺ (|v_t| &lt; |v_{t−1}|) ∧ (sign(a_t) = −sign(v_t))</pre>
+              <p class="small">Deselerasi hanya berfungsi sebagai peringatan dini. Entry tetap wajib menunggu penutupan body candle konfirmasi (BOS/CHoCH/reclaim).</p>
+            </div></section></article><article class="chapter"><div class="meta">Bab 4 · Diperkeras · V2.0 Bab 4 (penghapusan ambang statis &amp; aturan numerik lengkap)</div><h3>Playbook Eksekusi Deterministik (A – D)</h3><p class="lead">Menutup ruang subjektivitas dengan syarat masuk, invalidasi, TTL order, dan minimum Net RR.</p><section><h4>4.1. Ringkasan Matriks 4 Playbook V3.0 <span class="tag">· Diperbaiki</span></h4><p>Setiap setup wajib memenuhi syarat minimum Net Risk-to-Reward ≥ 1.35R setelah seluruh biaya (spread + komisi + buffer slippage + swap bila overnight). Semua pending order memiliki Time-To-Live (TTL) maksimum agar tidak terpicu saat konteks sesi sudah berubah.</p><table><thead><tr><th>Playbook</th><th>Rezim Sah</th><th>Jendela Sesi</th><th>Trigger Numerik</th><th>TTL Pending</th><th>Target Utama</th></tr></thead><tbody><tr><td>A — Trend Continuation</td><td>Trending / Transisi Tren</td><td>London &amp; LDN–NY Overlap</td><td>Searah EMA50/200 H4 &amp; DXY; pullback OB/FVG/Fib 0.50–0.618; body close CHoCH LTF</td><td>6 bar M15 (90 mnt)</td><td>TP1 1.5R (50%), runner swing / ATR trail</td></tr><tr><td>B — Liquidity Sweep</td><td>Ranging / Choppy A+ / Killzone</td><td>London Open &amp; NY Open</td><td>Sweep Asian H/L atau PDH/PDL dengan ekor ≥ 40% total range candle + reclaim &amp; BOS lawan</td><td>4 bar M15 (60 mnt)</td><td>TP1 Mid-Range / P_anchor, TP2 sisi berlawanan</td></tr><tr><td>C — Mean Reversion</td><td>Ranging Bersih Saja</td><td>Asia Akhir, LDN–NY tanpa news</td><td>|z_drift| ≥ max(1.8, P90_ranging(60)) + deselerasi v_t/a_t + close di dalam BB(20,2)</td><td>Market / 2 bar M5</td><td>Kembali ke P_anchor (VWAP), tanpa trailing lebar</td></tr><tr><td>D — Breakout &amp; Retest</td><td>Trending / Early Expansion</td><td>LDN–NY Overlap saja</td><td>Body close luar range + V_ratio ≥ 1.25; tunggu retest &amp; spread ≤ 0.15×ATR_M5</td><td>8 bar M15 (120 mnt)</td><td>Ekspansi 1.0× tinggi range awal</td></tr></tbody></table></section><section><h4>4.2. Larangan Operasional Mutlak <span class="tag">· Dipertahankan</span></h4><p>Aturan berikut membatalkan sinyal tanpa pengecualian:</p><ul><li>Dilarang mengejar candle breakout tanpa retest (anti-chasing).</li><li>Dilarang mengeksekusi Playbook C (Mean Reversion) saat Mode Trending atau ketika kalender merah aktif.</li><li>Dilarang melakukan Averaging Down, Grid, atau Martingale tanpa batas.</li><li>Maksimal 1 eksekusi baru per arah per siklus candle LTF (mencegah duplikasi sinyal saat volatilitas tinggi).</li></ul></section></article><article class="chapter"><div class="meta">Bab 5 · Revisi Mayor · V2.0 Bab 5.1 (ditambah persamaan lot &amp; batas eksposur)</div><h3>Manajemen Risiko, Volatility Parity &amp; Rumus Lot Eksak</h3><p class="lead">Satu hukum alokasi tunggal yang menyegel kontradiksi V2.0 vs V16.0 dan menutup celah broker sizing.</p><section><h4>5.1. Inversi Position Sizing Berbasis Persentil Stres <span class="tag">· Dipertahankan</span></h4><p>Aturan V16.0 Bab 5.3 (&quot;ZF-Score &gt; 0.8 = Volume besar&quot;) dinyatakan tidak berlaku dan berbahaya. Risiko selalu diturunkan ketika stres meningkat.</p><table><thead><tr><th>Tier Rezim (S_raw)</th><th>Alokasi Risiko</th><th>Pengali Zona Transisi</th><th>Aturan Tambahan</th></tr></thead><tbody><tr><td>Normal (&lt; P50)</td><td>0.50% – 1.00%</td><td>× 0.50 bila Transisi</td><td>Standar; wajib lolos Execution Realism Gate</td></tr><tr><td>Menengah (P50 – P80)</td><td>0.25% – 0.50%</td><td>× 0.50 bila Transisi</td><td>Wajib searah tren H4 &amp; konfirmasi DXY</td></tr><tr><td>Ekstrem (P80 – P95)</td><td>0.10% – 0.25%</td><td>Hanya A+ / nonaktif</td><td>Dilarang pyramiding &amp; dilarang hold news</td></tr><tr><td>Fracture (≥ P95)</td><td>0.00% (HALT)</td><td>0.00%</td><td>Kill Switch: batalkan pending &amp; Mode Dingin</td></tr></tbody></table></section><section><h4>5.2. Persamaan Eksak Ukuran Lot XAUUSD (Volatility Parity) <span class="tag">· Baru di V3.0</span></h4><p>Menutup kekurangan paling krusial pada V2.0 dengan memperhitungkan ukuran kontrak, langkah lot broker, buffer slippage, dan komisi round-turn.</p>
+            <div class="formula">
+              <div class="meta">Total Risiko per Lot ($)</div>
+              <pre>CostPerLot = (|Entry − SL| + SlippageBuffer_price) × ContractSize + Commission_RT</pre>
+              <p class="small">Untuk XAUUSD standar, ContractSize = 100 oz (setiap gerak $1.00 = $100/lot). Untuk akun mini/cent, sesuaikan nilai ContractSize broker Anda.</p>
+            </div>
+            <div class="formula">
+              <div class="meta">Ukuran Lot Aman (Dibulatkan ke Bawah)</div>
+              <pre>Lots_safe = floor( ((Equity × RiskPct_eff) / CostPerLot) / LotStep ) × LotStep</pre>
+              <p class="small">Jika Lots_safe &lt; MinLot broker → SKIP trade (jangan pernah memaksa pembulatan ke atas ke MinLot karena merusak disiplin risiko!).</p>
+            </div>
+            <div class="formula">
+              <div class="meta">Kapasitas Korelasi Tersisa</div>
+              <pre>RiskPct_eff = min(RiskPct_tier, max(0, 1.50% − OpenCorrelatedRisk%))</pre>
+              <p class="small">Total risiko gabungan terbuka pada tema makro emas/USD (XAUUSD, XAGUSD, USDCHF, EURUSD/GBPUSD berlawanan) tidak boleh menembus 1.50%.</p>
+            </div></section><section><h4>5.3. Anti-Martingale &amp; Aturan Pyramiding <span class="tag">· Dipertahankan</span></h4><p>Penambahan posisi (pyramiding) maksimal 1× hanya diizinkan bila posisi pertama sudah profit ≥ +1.0R, SL posisi pertama telah digeser minimal ke breakeven + biaya, dan total risiko baru tidak melampaui 0.50% dari ekuitas awal.</p></section></article><article class="chapter"><div class="meta">Bab 6 · Diperkeras · V2.0 Bab 5.2 (diperluas dengan nilai default &amp; manajemen news)</div><h3>Protokol Exit Cerdas, MAE/MFE &amp; Time-Stop</h3><p class="lead">Optimalisasi pengamanan profit dan pembatasan modal macet.</p><section><h4>6.1. Kalibrasi Stop-Loss &amp; Partial Take-Profit Berbasis MAE/MFE <span class="tag">· Diperbaiki</span></h4><p>Stop-Loss wajib berada di luar level invalidasi struktur dengan lantai minimum 1.0 × ATR_setup(14). Saat histori Archival Vault mencapai ≥ 50 trade per playbook, kalibrasi SL ke persentil ke-85 MAE trade pemenang (+0.15 × ATR buffer).</p><ul><li>TP1 (Partial Exit 50%): Pada 1.5R – 2.0R atau Liquidity Cluster lawan terdekat. Setelah TP1 terisi, geser SL sisa posisi ke Entry + Spread + Komisi (breakeven bersih).</li><li>TP2 / Runner (50% Sisa): Kawal menggunakan trailing stop berbasis swing structure M15 atau Chandelier Exit (HighestHigh_14 − 2.0 × ATR_M15).</li><li>Larangan Melebarkan SL: Stop-Loss tidak pernah boleh dijauhkan dari Entry setelah order terisi.</li></ul></section><section><h4>6.2. Time-Stop Deterministik (Stagnation Exit) <span class="tag">· Diperbaiki</span></h4><p>Nilai default dikunci untuk konsistensi backtest dan eksekusi otomatis:</p><ul><li>M15 Setup (Playbook A/B/D): Jika setelah 8 candle M15 (2 jam) harga belum pernah mencapai MFE ≥ +0.50R, tutup posisi di pasar (selama spread normal) atau ketatkan SL ke −0.25R.</li><li>Playbook C (Mean Reversion): Jika setelah 6 candle M15 (90 menit) harga tidak bergerak ke arah P_anchor minimal +0.40R, keluar penuh.</li><li>Pengecualian Time-Stop: Jika posisi sedang mendekati TP1 di luar blackout news dengan momentum searah (|v_t| positif &amp; stabil), evaluasi ulang 2 candle berikutnya.</li></ul></section></article><article class="chapter"><div class="meta">Bab 7 · Diperkeras · V2.0 Bab 6 + Konsolidasi Darurat V16.0 Bab 6</div><h3>Protokol Mode Dingin, Circuit Breaker &amp; Failsafe Teknis</h3><p class="lead">Pertahanan berlapis terhadap Black Swan, drawdown beruntun, dan kegagalan infrastruktur.</p><section><h4>7.1. Kunci Drawdown Harian, Mingguan &amp; Bulanan <span class="tag">· Diperbaiki</span></h4><p>Seluruh perhitungan drawdown menggunakan kombinasi Realized + Floating Equity terhadap saldo awal hari/minggu (high-water mark harian pada 17:00 ET).</p><table><thead><tr><th>Tingkat Batas</th><th>Ambang Kerugian</th><th>Tindakan Otomatis</th><th>Syarat Buka Kunci</th></tr></thead><tbody><tr><td>Daily Drawdown Lock</td><td>−2.0% Ekuitas Harian</td><td>Batalkan pending, kunci entry baru</td><td>Otomatis reset pada pembukaan hari berikutnya (18:15 ET)</td></tr><tr><td>Weekly Drawdown Lock</td><td>−5.0% Ekuitas Mingguan</td><td>Tutup risiko berlebih, kunci entry</td><td>Tinjauan Archival Vault akhir pekan + risiko awal 50% selama 5 trade</td></tr><tr><td>Monthly Halt (Baru V3.0)</td><td>−10.0% Ekuitas Bulanan</td><td>Hentikan otomasi penuh</td><td>Audit menyeluruh Walk-Forward &amp; persetujuan manual operator</td></tr></tbody></table></section><section><h4>7.2. Mode Dingin (Cooldown Pasca Anomali) <span class="tag">· Diperbaiki</span></h4><p>Mengganti metafora V16.0 (&quot;meditasi resonansi&quot; &amp; &quot;Re_z &lt; 1&quot;) dengan syarat buka kunci kuantitatif yang dapat dieksekusi oleh skrip.</p><ul><li>Pemicu: S_raw ≥ P95, spread spike &gt; 4× median sesi, slippage aktual &gt; 0.5R, atau 3 kekalahan beruntun dalam satu sesi.</li><li>Durasi Minimum: 30–60 menit hard-lock antarmuka eksekusi (tidak dapat dibatalkan sembarangan).</li><li>Syarat Unlock: Timer selesai DAN Spread kembali ≤ 0.15 × ATR_M5 DAN S_raw &lt; P50 (atau &lt; P80 untuk setup searah HTF) selama minimal 3 candle M15 berturut-turut.</li></ul></section><section><h4>7.3. Failsafe Infrastruktur Eksekusi (Baru di V3.0) <span class="tag">· Baru di V3.0</span></h4><p>Proteksi wajib untuk mencegah kerugian teknis pada implementasi Python/FIX/MQL5.</p><ul><li>Stale-Tick Heartbeat: Jika tidak ada pembaruan harga selama &gt; 5 detik pada jam pasar aktif, blokir seluruh order baru.</li><li>NTP Clock Drift Guard: Sinkronisasi jam VPS/server wajib dengan deviasi &lt; 250ms terhadap waktu UTC referensi.</li><li>Slippage &amp; Broker Constraint Check: Periksa StopLevel/FreezeLevel broker; atur MaxDeviation = min(0.10 × ATR_M5, batas poin broker).</li><li>Idempotency Key: Setiap setup membawa hash unik (Symbol + Timeframe + BarTimestamp + Playbook) untuk mencegah eksekusi ganda saat reconnect.</li></ul></section></article><article class="chapter"><div class="meta">Bab 8 · Baru di V3.0 · Rekonstruksi V16.0 Bab 2.2–2.4, V16.3 Bab 8, &amp; V16.3-AUTO Bab 9</div><h3>Arsitektur Data, State Machine &amp; Archival Vault</h3><p class="lead">Standar rekayasa data yang menggantikan fragmen V16.0–V16.3-AUTO yang tumpang tindih.</p><section><h4>8.1. Pipeline Validasi Data &amp; Anti-Corruption Checksum <span class="tag">· Dikonsolidasikan</span></h4><p>Mengganti klaim fiktif Time-Lock 2326 dengan pipeline deterministik standar industri.</p><ul><li>Filter Tick Outlier: Abaikan tick tunggal dengan lompatan &gt; 4 × ATR_M1 tanpa konfirmasi tick berikutnya dalam 1.5 detik (bad-tick spike filter).</li><li>Monotonic Timestamp Verification: Tolak paket dengan timestamp lebih kecil dari paket sebelumnya atau masa depan (&gt; +2 detik).</li><li>Checksum Snapshot: Setiap arsip sesi disimpan bersama hash SHA-256 / FNV-1a atas payload JSON untuk mendeteksi korupsi file saat dimuat ulang.</li></ul></section><section><h4>8.2. State Machine Operasional Sistem <span class="tag">· Baru di V3.0</span></h4><p>Pada setiap siklus, engine ZF-Core V3.0 hanya boleh berada dalam tepat satu state berikut:</p><table><thead><tr><th>State</th><th>Makna</th><th>Transisi Keluar</th></tr></thead><tbody><tr><td>WARMUP</td><td>Data historis &lt; 60 sesi; hanya observasi/logging</td><td>≥ 60 sesi valid &amp; checksum lulus → ACTIVE</td></tr><tr><td>ACTIVE</td><td>Seluruh gate sehat; diizinkan mengevaluasi playbook</td><td>Berita/Rollover → PAUSED; S_raw ≥ P95 / DD → COOLDOWN</td></tr><tr><td>PAUSED_GATE</td><td>Spread tinggi, rollover NY, atau jendela news</td><td>Kondisi gate pulih → ACTIVE</td></tr><tr><td>COOLDOWN</td><td>Mode Dingin aktif (30–60 mnt minimum)</td><td>Timer selesai + 3 bar stabil → ACTIVE</td></tr><tr><td>HALTED_LOCK</td><td>Daily/Weekly/Monthly DD lock atau Resonance Mismatch</td><td>Reset terjadwal atau audit manual operator</td></tr></tbody></table></section><section><h4>8.3. Kebijakan Retensi Archival Vault (Diperbaiki dari V16.3-AUTO) <span class="tag">· Diperbaiki</span></h4><p>Menyelesaikan konflik fatal V16.3-AUTO (pruning 30 hari) terhadap kebutuhan rolling percentile 90 sesi V2.0.</p><ul><li>Active Memory (≥ 120 Sesi Trading / ~6 Bulan): Menyimpan snapshot M15/harian ringkas (ATR, median_spread, S_raw, P50/P80/P95, rezim, hasil trade, MAE, MFE).</li><li>Cold Storage (&gt; 30 Hari untuk Tick Mentah): Tick mentah dipadatkan/diarsipkan setelah 30 hari untuk efisiensi memori tanpa menghapus statistik agregat.</li><li>Immutable Audit Log: Catatan alasan setiap entry, skip, block, dan cooldown disimpan permanen untuk audit kinerja &amp; pajak/kepatuhan.</li></ul></section></article><article class="chapter"><div class="meta">Bab 9 · Diperkeras · V2.0 Bab 7 + Perbaikan Re-Training V16.3 Bab 8</div><h3>Uji Statistik Anti-Overfitting &amp; Deteksi Resonance Mismatch</h3><p class="lead">Gerbang verifikasi wajib sebelum strategi dijalankan dengan modal live penuh.</p><section><h4>9.1. Kriteria Kelulusan Riset (Mandatory Release Gates) <span class="tag">· Diperbaiki</span></h4><p>Blueprint V3.0 dilarang diaktifkan pada modal riil skala penuh sebelum melewati keempat gerbang uji statistik berikut secara berurutan:</p><table><thead><tr><th>Uji Validasi</th><th>Konfigurasi Minimal</th><th>Syarat Lulus</th></tr></thead><tbody><tr><td>Walk-Forward Matrix</td><td>3–5 jendela bergeser (in-sample 6 bln / out-of-sample 2 bln)</td><td>Stabil lintas minimal 3 rezim pasar (tren naik, turun, sideways)</td></tr><tr><td>Out-of-Sample Blind Test</td><td>20% – 30% data terbaru tak tersentuh saat optimasi</td><td>Expectancy positif; PF OOS ≥ 70% dari PF in-sample</td></tr><tr><td>2× Cost Stress Test</td><td>Spread + komisi + slippage digandakan (2×) dari median live</td><td>Profit Factor tetap &gt; 1.20</td></tr><tr><td>Simulasi Monte Carlo</td><td>≥ 1.000 permutasi urutan trade (bootstrap)</td><td>Max DD persentil ke-95 ≤ 15%; Risk of Ruin (hit −10%) &lt; 2%</td></tr></tbody></table></section><section><h4>9.2. Resonance Mismatch Alert &amp; Tata Kelola Kalibrasi Ulang <span class="tag">· Diperbaiki</span></h4><p>Menolak kewajiban re-training otomatis 24 jam pada V16.3 yang sangat rentan overfitting. Kalibrasi ulang hanya dilakukan lewat prosedur terkendali.</p>
+            <div class="formula">
+              <div class="meta">Uji Deviasi Win Rate Live (Z-Score Proporsi, Window ≥ 20 Trade)</div>
+              <pre>Z_mismatch = (WR_live − WR_oos) / sqrt( WR_oos × (1 − WR_oos) / N_live )</pre>
+              <p class="small">Jika Z_mismatch ≤ −2.0 (atau Expectancy live jatuh di bawah persentil ke-5 hasil Monte Carlo selama ≥ 20 trade beruntun) → picu Resonance Mismatch Alert.</p>
+            </div><ul><li>Respon Cepat: Hentikan otomasi / turunkan risiko ke 25% (paper-shadow mode) tanpa mengubah parameter inti.</li><li>Respon Lambat (Kalibrasi): Uji perubahan parameter pada dataset Out-of-Sample baru. Parameter baru hanya menggantikan versi produksi jika mengungguli versi lama di uji 2× Cost Stress Test.</li></ul></section></article><article class="chapter"><div class="meta">Bab 10 · Baru di V3.0 · Baris 85–229 dokumen asli (audit &amp; dekomposisi)</div><h3>Lampiran Karantina Legacy &amp; Glosarium Pembersihan</h3><p class="lead">Rekam jejak transparan penghapusan kontradiksi V16.x dan pemisahan prompt yatim.</p><section><h4>10.1. Daftar Rumus &amp; Aturan Legacy yang Dipensiunkan <span class="tag">· Dikonsolidasikan</span></h4><p>Untuk menjaga integritas audit, item berikut dicatat sebagai arsip historis dan dilarang diaktifkan dalam kode produksi:</p><ul><li>V16.0 Bab 5.3 — &quot;ZF-Score &gt; 0.8 = Volume besar&quot;: Dipensiunkan (bertentangan langsung dengan Inverse Volatility Parity Sizing).</li><li>V16.0 Bab 4.2 — &quot;Decay_t = ∫[λ · Dres] dt dalam %&quot;: Dipensiunkan (inkonsistensi satuan %·hari).</li><li>V16.0 Bab 4.3 — &quot;ZFscore = (Vabs / Vtotal) × tanh(Dres)&quot;: Dipensiunkan (bisa negatif &amp; mencampur flow dengan stock).</li><li>V16.0 Bab 4.4 — &quot;d²P/dt² = 0 = sinyal pasti pembalikan&quot;: Dikoreksi menjadi indikator deselerasi yang memerlukan konfirmasi struktur.</li><li>V16.2 Bab 7 — &quot;200 pairs simultan dalam 10ms dari EBS/Reuters/Bloomberg&quot;: Dikeluarkan dari lingkup spesifik XAUUSD spot.</li></ul></section><section><h4>10.2. Pemisahan Narasi Fiktif / Non-Kuantitatif <span class="tag">· Dikonsolidasikan</span></h4><p>Istilah seperti &quot;Time-Lock 2326&quot;, &quot;Spectral Echo&quot;, &quot;Spectral Handover&quot;, &quot;meditasi resonansi&quot;, dan simbol tanpa definisi &quot;Re_z &lt; 1&quot; tidak termasuk ke dalam protokol rekayasa V3.0. Padanan operasional terukurnya disajikan lengkap pada tab Matriks Audit &amp; Glosarium.</p></section><section><h4>10.3. Catatan atas Instruksi Yatim &quot;Prediksi 10 Pairs Forex (10 Hari)&quot; <span class="tag">· Dikonsolidasikan</span></h4><p>Baris 204–205 pada naskah asli berisi instruksi sisa obrolan untuk menampilkan tabel 10 pasangan forex naik dan 10 pasangan forex turun dalam 10 hari mendatang. Karena dokumen blueprint ini tidak terhubung dengan feed harga pasar real-time, mencetak daftar pair prediktif tanpa data aktual akan menghasilkan prediksi fiktif yang tidak dapat dipertanggungjawabkan secara kuantitatif.</p><p>Gunakan modul Kalkulator ZF-Core V3.0 dan Simulasi Stres Monte Carlo pada aplikasi ini untuk menguji skenario deterministik, dan hubungkan skrip zf_core_v3.py ke API broker/data resmi Anda sebelum menjalankan pemindaian multi-pair.</p><div class="callout"><strong>Prinsip Integritas Data V3.0:</strong> Tidak ada angka pasar atau prediksi arah yang dikarang tanpa sumber data real-time yang dapat diaudit. Blueprint siap dieksekusi di atas data OHLCV/spread nyata.</div></section></article>
+
+    <h2>5. Checklist Kelayakan Pra-Live</h2>
+    <ul>
+      <li>Feed harga broker &amp; kalender berita Tier-1 AS aktif (sinkron NTP &lt; 250ms).</li>
+      <li>Active memory Archival Vault minimal 60 sesi warm-up (target ≥ 120 sesi).</li>
+      <li>Walk-Forward Matrix (3–5 jendela) stabil lintas minimal 3 rezim pasar.</li>
+      <li>Out-of-Sample blind test (20%–30% data terbaru) positif dengan PF OOS ≥ 70% PF IS.</li>
+      <li>2× Cost Stress Test: Profit Factor tetap &gt; 1.20 saat spread &amp; slippage digandakan.</li>
+      <li>Monte Carlo (≥ 1.000 permutasi): Max DD P95 ≤ 15.0% &amp; Risk of Ruin (−10%) &lt; 2.0%.</li>
+      <li>Daily (−2%), Weekly (−5%), dan Monthly (−10%) drawdown lock diuji otomatis.</li>
+      <li>Dilarang membulatkan lot ke atas bila hasil perhitungan di bawah min_lot broker.</li>
+      <li>Cooldown Mode Dingin (30–60 menit + 3 bar stabil) &amp; Stale-Tick Timeout (5 dtk) aktif.</li>
+      <li>Resonance Mismatch Alert (Z_mismatch ≤ −2.0 pada N ≥ 20 trade) aktif.</li>
+    </ul>
+
+    <h2>6. Lampiran Kode Implementasi Lengkap</h2>
+    <h4>6.1. Python Core (zf_core_v3.py)</h4>
+    <pre class="code">&quot;&quot;&quot;
+Zuhri Formalism — XAUUSD Hardened (ZF-Core V3.0)
+Referensi implementasi kanonis: bebas konstanta k undefined, bebas saturasi clip(),
+zona waktu IANA America/New_York (DST-aware), dan Volatility Parity Lot Sizing.
+&quot;&quot;&quot;
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from math import floor, tanh
+from zoneinfo import ZoneInfo
+import numpy as np
+
+NY_TZ = ZoneInfo(&quot;America/New_York&quot;)
+
+
+@dataclass(frozen=True)
+class GateConfig:
+    max_spread_atr_ratio: float = 0.15
+    max_spread_median_ratio: float = 2.50
+    max_stale_tick_sec: float = 5.0
+    max_ntp_drift_ms: float = 250.0
+    min_net_rr: float = 1.35
+    max_corr_exposure_pct: float = 1.50
+    min_warmup_sessions: int = 60
+    active_memory_sessions: int = 120
+
+
+def is_ny_rollover_blackout(utc_dt: datetime) -&gt; bool:
+    &quot;&quot;&quot;Blokir 16:50 - 18:15 America/New_York (otomatis menyesuaikan EST/EDT).&quot;&quot;&quot;
+    ny = utc_dt.astimezone(NY_TZ)
+    minutes = ny.hour * 60 + ny.minute
+    return (16 * 60 + 50) &lt;= minutes &lt;= (18 * 60 + 15)
+
+
+def compute_stress_metrics(
+    p_market: float,
+    p_anchor: float,
+    atr_setup: float,
+    v_tick: float,
+    v_median_same_hour: float,
+    s_raw_history: np.ndarray,
+) -&gt; dict:
+    &quot;&quot;&quot;Hitung z_drift, V_ratio, S_raw (unclamped), S_norm (tanh), dan tier persentil.&quot;&quot;&quot;
+    if len(s_raw_history) &lt; 60:
+        raise ValueError(&quot;Minimal 60 sesi historis wajib tersedia sebelum mode ACTIVE.&quot;)
+
+    z_drift = (p_market - p_anchor) / max(atr_setup, 1e-6)
+    v_ratio = v_tick / max(v_median_same_hour, 1.0)
+    s_raw = v_ratio * abs(z_drift)
+
+    p50, p80, p90, p95 = np.percentile(s_raw_history, [50, 80, 90, 95])
+    s_norm = tanh(s_raw / max(float(p90), 1e-6))
+
+    if s_raw &gt;= p95:
+        tier, risk_cap_pct = &quot;FRACTURE&quot;, 0.00
+    elif s_raw &gt;= p80:
+        tier, risk_cap_pct = &quot;DEFENSIVE&quot;, 0.25
+    elif s_raw &gt;= p50:
+        tier, risk_cap_pct = &quot;MODERATE&quot;, 0.50
+    else:
+        tier, risk_cap_pct = &quot;NORMAL&quot;, 1.00
+
+    return {
+        &quot;z_drift&quot;: z_drift,
+        &quot;v_ratio&quot;: v_ratio,
+        &quot;s_raw&quot;: s_raw,
+        &quot;s_norm&quot;: s_norm,
+        &quot;tier&quot;: tier,
+        &quot;risk_cap_pct&quot;: risk_cap_pct,
+        &quot;p50&quot;: float(p50),
+        &quot;p80&quot;: float(p80),
+        &quot;p95&quot;: float(p95),
+    }
+
+
+def classify_regime_2x2(adx_14: float, er_14: float) -&gt; tuple[str, float, list[str]]:
+    &quot;&quot;&quot;Matriks rezim 2x2 tanpa zona mati (wajib histeresis 3 bar pada pemanggil).&quot;&quot;&quot;
+    if adx_14 &gt;= 25.0 and er_14 &gt;= 0.35:
+        return &quot;TRENDING&quot;, 1.0, [&quot;A_TREND&quot;, &quot;D_BREAKOUT_RETEST&quot;]
+    if adx_14 &lt; 20.0 and er_14 &lt;= 0.25:
+        return &quot;RANGING&quot;, 1.0, [&quot;B_SWEEP&quot;, &quot;C_MEAN_REV&quot;]
+    if adx_14 &gt;= 25.0 and er_14 &lt;= 0.25:
+        return &quot;CHOPPY&quot;, 0.25, [&quot;B_SWEEP_APLUS&quot;]
+    if adx_14 &lt; 25.0 and er_14 &gt;= 0.35:
+        return &quot;EARLY_EXPANSION&quot;, 0.50, [&quot;D_BREAKOUT_RETEST&quot;]
+    return &quot;TRANSITION&quot;, 0.50, [&quot;A_PLUS_ONLY&quot;]
+
+
+def calculate_safe_lot_size(
+    equity: float,
+    risk_pct: float,
+    entry: float,
+    stop_loss: float,
+    slippage_buffer_price: float = 0.20,
+    contract_size: float = 100.0,
+    commission_rt_per_lot: float = 7.0,
+    lot_step: float = 0.01,
+    min_lot: float = 0.01,
+    open_correlated_risk_pct: float = 0.0,
+    max_corr_exposure_pct: float = 1.50,
+) -&gt; float:
+    &quot;&quot;&quot;Volatility Parity Lot Size dibulatkan ke BAWAH; return 0.0 jika &lt; min_lot.&quot;&quot;&quot;
+    remaining_cap = max(0.0, max_corr_exposure_pct - open_correlated_risk_pct)
+    eff_risk_pct = min(risk_pct, remaining_cap)
+    if eff_risk_pct &lt;= 0.0:
+        return 0.0
+
+    risk_budget = equity * (eff_risk_pct / 100.0)
+    sl_dist = abs(entry - stop_loss)
+    cost_per_lot = (sl_dist + max(0.0, slippage_buffer_price)) * contract_size + commission_rt_per_lot
+    if cost_per_lot &lt;= 0.0:
+        return 0.0
+
+    raw_lots = risk_budget / cost_per_lot
+    floored = floor(raw_lots / lot_step) * lot_step
+    return 0.0 if floored &lt; min_lot else round(floored, 4)
+
+
+def compute_stress_impulse(s_raw_series: np.ndarray, alpha: float = 0.85) -&gt; float:
+    &quot;&quot;&quot;Pengganti Decay_t V16.0 (tak berdimensi): peluruhan eksponensial diskret.&quot;&quot;&quot;
+    if len(s_raw_series) == 0:
+        return 0.0
+    weights = np.array([alpha ** i for i in range(len(s_raw_series))], dtype=float)
+    return float(np.dot(s_raw_series[::-1], weights))
+
+
+def is_momentum_decelerating(smoothed_prices: np.ndarray) -&gt; tuple[bool, int]:
+    &quot;&quot;&quot;
+    Koreksi kalkulus d2P/dt2 = 0: hanya menandai deselerasi momentum.
+    Wajib dikonfirmasi struktur harga (BOS/CHoCH/reclaim) sebelum entry.
+    &quot;&quot;&quot;
+    if len(smoothed_prices) &lt; 3:
+        return False, 0
+    v_prev = float(smoothed_prices[-2] - smoothed_prices[-3])
+    v_curr = float(smoothed_prices[-1] - smoothed_prices[-2])
+    a_curr = v_curr - v_prev
+    decel = abs(v_curr) &lt; abs(v_prev) and (a_curr * v_curr &lt; 0.0)
+    direction = 1 if v_curr &gt; 0 else (-1 if v_curr &lt; 0 else 0)
+    return decel, direction
+
+
+def check_execution_gate(
+    spread_price: float,
+    atr_m5: float,
+    median_spread_same_hour: float,
+    utc_dt: datetime,
+    minutes_to_high_impact_news: float,
+    stale_tick_sec: float,
+    ntp_drift_ms: float,
+    s_raw: float,
+    p95: float,
+    cfg: GateConfig = GateConfig(),
+) -&gt; tuple[bool, str, list[str]]:
+    &quot;&quot;&quot;Evaluasi lengkap gerbang kelayakan eksekusi sebelum order dikirim.&quot;&quot;&quot;
+    reasons: list[str] = []
+    if s_raw &gt;= p95:
+        return False, &quot;MODE_DINGIN&quot;, [&quot;FRACTURE: S_raw &gt;= P95 (Kill Switch)&quot;]
+    if is_ny_rollover_blackout(utc_dt):
+        reasons.append(&quot;Rollover blackout 16:50-18:15 America/New_York&quot;)
+    if spread_price &gt; cfg.max_spread_atr_ratio * max(atr_m5, 1e-6):
+        reasons.append(&quot;Spread &gt; 0.15 * ATR_M5(14)&quot;)
+    if spread_price &gt; cfg.max_spread_median_ratio * max(median_spread_same_hour, 1e-6):
+        reasons.append(&quot;Spread &gt; 2.50 * MedianSpread sesi&quot;)
+    if minutes_to_high_impact_news &lt;= 30:
+        reasons.append(&quot;Dalam jendela berita merah AS (T-30 mnt)&quot;)
+    if stale_tick_sec &gt; cfg.max_stale_tick_sec:
+        reasons.append(&quot;Stale-tick timeout &gt; 5.0 detik&quot;)
+    if ntp_drift_ms &gt; cfg.max_ntp_drift_ms:
+        reasons.append(&quot;NTP clock drift &gt; 250 ms&quot;)
+
+    return (len(reasons) == 0, &quot;LULUS&quot; if not reasons else &quot;BLOKIR&quot;, reasons)
+
+
+def compute_resonance_mismatch(
+    wr_oos_pct: float, wr_live_pct: float, live_trades: int
+) -&gt; tuple[float, bool]:
+    &quot;&quot;&quot;Uji z-score proporsi Bab 9.2 untuk mendeteksi deviasi performa live vs OOS.&quot;&quot;&quot;
+    p = min(0.95, max(0.05, wr_oos_pct / 100.0))
+    p_live = min(1.0, max(0.0, wr_live_pct / 100.0))
+    n = max(1, live_trades)
+    se = float(np.sqrt(p * (1.0 - p) / n))
+    z = (p_live - p) / se
+    return z, (n &gt;= 20 and z &lt;= -2.0)</pre>
+    <h4>6.2. MQL5 Execution Guard (ZF_Guard_V3.mq5)</h4>
+    <pre class="code">//+------------------------------------------------------------------+
+//|                                                  ZF_Guard_V3.mq5 |
+//|     Zuhri Formalism XAUUSD Hardened V3.0 — Execution Guard       |
+//+------------------------------------------------------------------+
+#property strict
+
+input double InpMaxSpreadAtrRatio    = 0.15;   // Maks Spread / ATR_M5(14)
+input double InpMaxSpreadMedianRatio = 2.50;   // Maks Spread / Median Sesi
+input int    InpMaxStaleTickSec      = 5;      // Stale-Tick Heartbeat (detik)
+input double InpSlippageBufferUsd    = 0.20;   // Buffer slippage ($/oz)
+input double InpCommissionRtPerLot   = 7.00;   // Komisi round-turn ($/lot)
+input double InpMaxCorrExposurePct   = 1.50;   // Batas risiko gabungan (%)
+
+bool CheckExecutionGate(double atrM5, double medianSpreadPrice,
+                        bool inNewsBlackout, bool inNyRollover)
+{
+   if(inNewsBlackout || inNyRollover) return false;
+
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol, tick)) return false;
+
+   // Stale-tick protection
+   datetime now = TimeTradeServer();
+   if((now - tick.time) &gt; InpMaxStaleTickSec) return false;
+
+   double spreadPrice = tick.ask - tick.bid;
+   if(atrM5 &lt;= 0.0 || medianSpreadPrice &lt;= 0.0) return false;
+   if(spreadPrice &gt; InpMaxSpreadAtrRatio * atrM5) return false;
+   if(spreadPrice &gt; InpMaxSpreadMedianRatio * medianSpreadPrice) return false;
+
+   return true;
+}
+
+double CalcSafeLotsV3(double equity, double riskPct, double entry, double sl,
+                      double openCorrRiskPct)
+{
+   double remaining = MathMax(0.0, InpMaxCorrExposurePct - openCorrRiskPct);
+   double effRiskPct = MathMin(riskPct, remaining);
+   if(effRiskPct &lt;= 0.0) return 0.0;
+
+   double contractSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+   double lotStep      = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double minLot       = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   double maxLot       = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+
+   double slDist     = MathAbs(entry - sl);
+   double costPerLot = (slDist + InpSlippageBufferUsd) * contractSize + InpCommissionRtPerLot;
+   if(costPerLot &lt;= 0.0) return 0.0;
+
+   double budget  = equity * (effRiskPct / 100.0);
+   double rawLots = budget / costPerLot;
+   double lots    = MathFloor(rawLots / lotStep) * lotStep;
+
+   if(lots &lt; minLot) return 0.0; // Jangan pernah bulatkan ke atas
+   return MathMin(maxLot, NormalizeDouble(lots, 2));
+}</pre>
+    <h4>6.3. Konfigurasi Parameter (zf_config_v3.json)</h4>
+    <pre class="code">{
+  &quot;schemaVersion&quot;: &quot;3.0.0&quot;,
+  &quot;blueprint&quot;: &quot;ZUHRI_FORMALISM_XAUUSD_HARDENED_V3&quot;,
+  &quot;instrument&quot;: {
+    &quot;symbol&quot;: &quot;XAUUSD&quot;,
+    &quot;contractSizeOz&quot;: 100,
+    &quot;minLot&quot;: 0.01,
+    &quot;lotStep&quot;: 0.01
+  },
+  &quot;timezone&quot;: {
+    &quot;canonical&quot;: &quot;America/New_York&quot;,
+    &quot;rolloverBlackoutET&quot;: [&quot;16:50&quot;, &quot;18:15&quot;],
+    &quot;asiaRangeET&quot;: [&quot;19:00&quot;, &quot;02:00&quot;],
+    &quot;londonKillzoneET&quot;: [&quot;02:00&quot;, &quot;05:00&quot;],
+    &quot;nyOverlapPrimaryET&quot;: [&quot;08:00&quot;, &quot;11:30&quot;]
+  },
+  &quot;indicators&quot;: {
+    &quot;atrMethod&quot;: &quot;WILDER_RMA&quot;,
+    &quot;atrM5Period&quot;: 14,
+    &quot;atrSetupTimeframe&quot;: &quot;M15&quot;,
+    &quot;atrSetupPeriod&quot;: 14,
+    &quot;adxPeriod&quot;: 14,
+    &quot;erPeriod&quot;: 14,
+    &quot;medianSpreadLookbackSessions&quot;: 20,
+    &quot;medianTickVolLookbackSessions&quot;: 20,
+    &quot;stressPercentileWindowSessions&quot;: 90,
+    &quot;activeMemoryMinSessions&quot;: 120,
+    &quot;stressImpulseDecayAlpha&quot;: 0.85,
+    &quot;regimeHysteresisBars&quot;: 3
+  },
+  &quot;executionGates&quot;: {
+    &quot;maxSpreadToAtrM5&quot;: 0.15,
+    &quot;maxSpreadToMedianSession&quot;: 2.5,
+    &quot;newsBlackoutBeforeMin&quot;: 30,
+    &quot;newsBlackoutAfterMin&quot;: 20,
+    &quot;staleTickTimeoutSec&quot;: 5,
+    &quot;maxNtpDriftMs&quot;: 250,
+    &quot;minNetRR&quot;: 1.35
+  },
+  &quot;riskManagement&quot;: {
+    &quot;inverseSizingTiers&quot;: {
+      &quot;normalBelowP50Pct&quot;: 1.0,
+      &quot;moderateP50ToP80Pct&quot;: 0.5,
+      &quot;defensiveP80ToP95Pct&quot;: 0.25,
+      &quot;fractureAtOrAboveP95Pct&quot;: 0.0
+    },
+    &quot;maxCorrelatedExposurePct&quot;: 1.5,
+    &quot;dailyDrawdownLockPct&quot;: -2.0,
+    &quot;weeklyDrawdownLockPct&quot;: -5.0,
+    &quot;monthlyHaltLockPct&quot;: -10.0,
+    &quot;timeStopM15BarsDefault&quot;: 8,
+    &quot;timeStopMeanRevBars&quot;: 6,
+    &quot;timeStopMinMfeR&quot;: 0.5,
+    &quot;cooldownMinutesMin&quot;: 30,
+    &quot;cooldownMinutesMax&quot;: 60,
+    &quot;cooldownUnlockStableBars&quot;: 3
+  },
+  &quot;releaseGates&quot;: {
+    &quot;minWalkForwardWindows&quot;: 3,
+    &quot;outOfSamplePct&quot;: 25,
+    &quot;minProfitFactorAt2xCost&quot;: 1.2,
+    &quot;maxDdP95Pct&quot;: 15.0,
+    &quot;maxRiskOfRuin10Pct&quot;: 2.0,
+    &quot;resonanceMismatchZThreshold&quot;: -2.0
+  }
+}</pre>
+  </div>
+</body>
+</html>

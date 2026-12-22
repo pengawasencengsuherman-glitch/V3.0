@@ -1,0 +1,139 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.EngineConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "zuhri_engine_prefs_v3")
+
+class SettingsStore(private val context: Context) {
+
+    private object Keys {
+        val EQUITY = doublePreferencesKey("equity_usd")
+        val BASE_RISK = doublePreferencesKey("base_risk_pct")
+        val CONTRACT_SIZE = doublePreferencesKey("contract_size_oz")
+        val COMMISSION = doublePreferencesKey("commission_rt_per_lot")
+        val SLIPPAGE = doublePreferencesKey("slippage_buffer_usd")
+        val LOT_STEP = doublePreferencesKey("lot_step")
+        val MIN_LOT = doublePreferencesKey("min_lot")
+        val OPEN_CORR_RISK = doublePreferencesKey("open_corr_risk_pct")
+        val OOS_WR = doublePreferencesKey("oos_benchmark_wr_pct")
+        val POLL_SEC = intPreferencesKey("polling_interval_sec")
+        val SERVICE_ENABLED = booleanPreferencesKey("service_enabled")
+        val NOTIFY_SIGNAL = booleanPreferencesKey("notify_on_signal")
+        val BROKER_PRESET = stringPreferencesKey("broker_preset")
+        val DAILY_START_EQ = doublePreferencesKey("daily_start_eq")
+        val WEEKLY_START_EQ = doublePreferencesKey("weekly_start_eq")
+        val MONTHLY_START_EQ = doublePreferencesKey("monthly_start_eq")
+        val DAILY_REALIZED = doublePreferencesKey("daily_realized_pnl")
+        val WEEKLY_REALIZED = doublePreferencesKey("weekly_realized_pnl")
+        val MONTHLY_REALIZED = doublePreferencesKey("monthly_realized_pnl")
+        val FLOATING_PNL = doublePreferencesKey("floating_pnl")
+        val COOLDOWN_UNTIL = longPreferencesKey("cooldown_until_ms")
+        val CONSEC_LOSSES = intPreferencesKey("consec_losses")
+        val LAST_DAY_KEY = stringPreferencesKey("last_day_key")
+    }
+
+    val configFlow: Flow<EngineConfig> = context.dataStore.data.map { p ->
+        val equity = p[Keys.EQUITY] ?: 1000.0
+        EngineConfig(
+            equityUsd = equity,
+            baseRiskPct = p[Keys.BASE_RISK] ?: 1.0,
+            contractSizeOz = p[Keys.CONTRACT_SIZE] ?: 100.0,
+            commissionRtPerLot = p[Keys.COMMISSION] ?: 7.0,
+            slippageBufferUsd = p[Keys.SLIPPAGE] ?: 0.20,
+            lotStep = p[Keys.LOT_STEP] ?: 0.01,
+            minLot = p[Keys.MIN_LOT] ?: 0.01,
+            openCorrelatedRiskPct = p[Keys.OPEN_CORR_RISK] ?: 0.0,
+            oosBenchmarkWrPct = p[Keys.OOS_WR] ?: 52.0,
+            pollingIntervalSec = (p[Keys.POLL_SEC] ?: 3).coerceIn(2, 30),
+            serviceEnabled = p[Keys.SERVICE_ENABLED] ?: true,
+            notifyOnSignal = p[Keys.NOTIFY_SIGNAL] ?: true,
+            brokerPreset = p[Keys.BROKER_PRESET] ?: "ECN_RAW",
+            dailyStartEquityUsd = p[Keys.DAILY_START_EQ] ?: equity,
+            weeklyStartEquityUsd = p[Keys.WEEKLY_START_EQ] ?: equity,
+            monthlyStartEquityUsd = p[Keys.MONTHLY_START_EQ] ?: equity,
+            dailyRealizedPnlUsd = p[Keys.DAILY_REALIZED] ?: 0.0,
+            weeklyRealizedPnlUsd = p[Keys.WEEKLY_REALIZED] ?: 0.0,
+            monthlyRealizedPnlUsd = p[Keys.MONTHLY_REALIZED] ?: 0.0,
+            currentFloatingPnlUsd = p[Keys.FLOATING_PNL] ?: 0.0,
+            cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
+            consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0
+        )
+    }
+
+    suspend fun updateConfig(transform: (EngineConfig) -> EngineConfig) {
+        context.dataStore.edit { p ->
+            val currEq = p[Keys.EQUITY] ?: 1000.0
+            val current = EngineConfig(
+                equityUsd = currEq,
+                baseRiskPct = p[Keys.BASE_RISK] ?: 1.0,
+                contractSizeOz = p[Keys.CONTRACT_SIZE] ?: 100.0,
+                commissionRtPerLot = p[Keys.COMMISSION] ?: 7.0,
+                slippageBufferUsd = p[Keys.SLIPPAGE] ?: 0.20,
+                lotStep = p[Keys.LOT_STEP] ?: 0.01,
+                minLot = p[Keys.MIN_LOT] ?: 0.01,
+                openCorrelatedRiskPct = p[Keys.OPEN_CORR_RISK] ?: 0.0,
+                oosBenchmarkWrPct = p[Keys.OOS_WR] ?: 52.0,
+                pollingIntervalSec = p[Keys.POLL_SEC] ?: 3,
+                serviceEnabled = p[Keys.SERVICE_ENABLED] ?: true,
+                notifyOnSignal = p[Keys.NOTIFY_SIGNAL] ?: true,
+                brokerPreset = p[Keys.BROKER_PRESET] ?: "ECN_RAW",
+                dailyStartEquityUsd = p[Keys.DAILY_START_EQ] ?: currEq,
+                weeklyStartEquityUsd = p[Keys.WEEKLY_START_EQ] ?: currEq,
+                monthlyStartEquityUsd = p[Keys.MONTHLY_START_EQ] ?: currEq,
+                dailyRealizedPnlUsd = p[Keys.DAILY_REALIZED] ?: 0.0,
+                weeklyRealizedPnlUsd = p[Keys.WEEKLY_REALIZED] ?: 0.0,
+                monthlyRealizedPnlUsd = p[Keys.MONTHLY_REALIZED] ?: 0.0,
+                currentFloatingPnlUsd = p[Keys.FLOATING_PNL] ?: 0.0,
+                cooldownUntilMs = p[Keys.COOLDOWN_UNTIL] ?: 0L,
+                consecutiveLosses = p[Keys.CONSEC_LOSSES] ?: 0
+            )
+            val next = transform(current)
+            p[Keys.EQUITY] = next.equityUsd
+            p[Keys.BASE_RISK] = next.baseRiskPct
+            p[Keys.CONTRACT_SIZE] = next.contractSizeOz
+            p[Keys.COMMISSION] = next.commissionRtPerLot
+            p[Keys.SLIPPAGE] = next.slippageBufferUsd
+            p[Keys.LOT_STEP] = next.lotStep
+            p[Keys.MIN_LOT] = next.minLot
+            p[Keys.OPEN_CORR_RISK] = next.openCorrelatedRiskPct
+            p[Keys.OOS_WR] = next.oosBenchmarkWrPct
+            p[Keys.POLL_SEC] = next.pollingIntervalSec
+            p[Keys.SERVICE_ENABLED] = next.serviceEnabled
+            p[Keys.NOTIFY_SIGNAL] = next.notifyOnSignal
+            p[Keys.BROKER_PRESET] = next.brokerPreset
+            p[Keys.DAILY_START_EQ] = next.dailyStartEquityUsd
+            p[Keys.WEEKLY_START_EQ] = next.weeklyStartEquityUsd
+            p[Keys.MONTHLY_START_EQ] = next.monthlyStartEquityUsd
+            p[Keys.DAILY_REALIZED] = next.dailyRealizedPnlUsd
+            p[Keys.WEEKLY_REALIZED] = next.weeklyRealizedPnlUsd
+            p[Keys.MONTHLY_REALIZED] = next.monthlyRealizedPnlUsd
+            p[Keys.FLOATING_PNL] = next.currentFloatingPnlUsd
+            p[Keys.COOLDOWN_UNTIL] = next.cooldownUntilMs
+            p[Keys.CONSEC_LOSSES] = next.consecutiveLosses
+        }
+    }
+
+    suspend fun checkAndRollDailyKey(newDayKey: String) {
+        context.dataStore.edit { p ->
+            val last = p[Keys.LAST_DAY_KEY]
+            if (last != newDayKey) {
+                val eq = p[Keys.EQUITY] ?: 1000.0
+                p[Keys.LAST_DAY_KEY] = newDayKey
+                p[Keys.DAILY_START_EQ] = eq
+                p[Keys.DAILY_REALIZED] = 0.0
+            }
+        }
+    }
+}
