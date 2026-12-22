@@ -430,6 +430,69 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
+        // 3e. Fifth Truly Orthogonal Engine (MACRO-X V1 — Pure Intermarket DXY, US10Y, Silver & SMT)
+        item {
+            val macro = snapshot.macroSignal
+            TerminalCard(
+                borderColor = when (macro?.direction) {
+                    com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping MACRO-X V1 (Makro)",
+                    badge = macro?.let { "${it.direction.label} ${it.convictionPct}%" } ?: "MEMUAT",
+                    badgeColor = when (macro?.direction) {
+                        com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> BullionGold
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "SUMBER DATA BERBEDA TOTAL (nol candle emas): murni membaca DXY, imbal hasil US10Y, Silver (SI=F), divergensi SMT, & kualitas spread live.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (macro != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        macro.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "INFO"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Execution Realism Gate Checklist (7 gates)
         item {
             TerminalCard {

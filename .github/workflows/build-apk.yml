@@ -91,13 +91,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Zuhri XAU V3.5 — Latest APK
+          name: Zuhri XAU V3.6 — Latest APK
           body: |
-            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.5, build 5) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
-            - **4 Mesin Independen (Tanpa Indikator Tumpang Tindih)**: **ZF-Core V3.0** (VWAP/Stress/Playbook) + **APEX-Q V1** (Supertrend/HMA/LinReg/Donchian/CLV) + **STRAT-X V1** (Fractal BOS/Ichimoku/MACD/Stoch) + **PULSE-V V1** (TTM Squeeze/FVG/ROC/Impuls Body/Ekspansi H1)
-            - **Perbaikan Total Sinyal Tersumbat**: Buka blackout sesi Playbook A & D, toleransi latensi tick dinamis, warmup instan dari M15 kalibrasi, HTF bias adaptif EMA21/55, fallback volume nol, & konfluensi otomatis 2/4, 3/4, hingga 4/4
-            - **Diagnosa Live & Peringatan Lot Kecil**: Status transparan di layar + notifikasi & suara BUY/SELL otomatis (offline tanpa API key)
-            - **Tetap ON Saat Layar Mati (24/5)**: `PARTIAL_WAKE_LOCK`, `stopWithTask=false`, auto-resume pasca restart HP (`BOOT_COMPLETED`), watchdog swipe-away, & pintasan **Jangan Optimalkan Baterai** di tab Kontrol
+            Unduh langsung file **Zuhri-XAU-V3.apk** (v3.6, build 6) tanpa ekstrak ZIP, lalu ketuk untuk menginstal di HP Android.
+            - **5 Mesin Ortogonal (Gratis, Tanpa API Key)**: **ZF-Core V3.0** + **APEX-Q V1** + **STRAT-X V1** + **PULSE-V V1** + mesin ke-5 **MACRO-X V1** (DXY, US10Y, Silver SI=F, SMT, likuiditas — nol indikator candle emas)
+            - **Mixture-of-Experts & Anti-Pucuk**: Konfluensi berbobot rezim pasar (`2/5` s/d `5/5 MUTLAK`), guard anti-blow-off & ekor penolakan >58%, serta **Area Pullback Entry** 2 tahap
+            - **Global Safety Gate & Fix sRaw**: Tahan alert saat Berita USD High-Impact (`±15 mnt`), rollover, weekend, cooldown, fracture, atau spread ekstrem; perbaikan tunggal rumus `sRaw` + winsorization
+            - **Backtest Historis Real & Shadow Live**: Uji gratis di tab Kalkulator (SL-first, nol lookahead, biaya spread/komisi/slippage real) + pelacak Bid/Ask Shadow Live di layar utama
+            - **Tetap ON Saat Layar Mati (24/5)**: `PARTIAL_WAKE_LOCK`, `stopWithTask=false`, auto-resume pasca restart HP (`BOOT_COMPLETED`), watchdog swipe-away, & pintasan **Jangan Optimalkan Baterai**
           files: Zuhri-XAU-V3.apk
           make_latest: true
 

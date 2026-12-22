@@ -31,9 +31,17 @@ object ZfCoreEngine {
     const val WEEKLY_DD_LOCK_PCT = -5.0
     const val MONTHLY_DD_LOCK_PCT = -10.0
 
+    /** Single source of truth for S_raw used identically by warmup, instant seed, and live loop. */
+    fun computeSRawValue(zDrift: Double, vRatio: Double): Double {
+        val safeVr = vRatio.coerceIn(0.25, 4.0)
+        return safeVr * abs(zDrift)
+    }
+
     /**
      * Computes unclamped S_raw (for percentile ranking), monotonic S_norm = tanh(S_raw / P90),
      * and dimensionless StressImpulse (replaces V16.0 Decay_t).
+     * Uses mild winsorization (capped at 4× median) on historical ranking so one news spike
+     * does not corrupt P80/P90/P95 thresholds for weeks.
      */
     fun computeStressMetrics(
         pMarket: Double,
@@ -47,9 +55,12 @@ object ZfCoreEngine {
         val safeAtr = max(atrSetup, 1e-6)
         val zDrift = (pMarket - pAnchor) / safeAtr
         val vRatio = max(0.0, vTick) / max(vMedianSameHour, 1.0)
-        val sRaw = vRatio * abs(zDrift)
+        val sRaw = computeSRawValue(zDrift, vRatio)
 
-        val effectiveHistory = if (sRawHistory.size >= 10) sRawHistory else sRawHistory + listOf(sRaw)
+        val baseHistory = if (sRawHistory.size >= 10) sRawHistory else sRawHistory + listOf(sRaw)
+        val medBase = max(Indicators.median(baseHistory), 0.35)
+        val capOutlier = medBase * 4.5
+        val effectiveHistory = baseHistory.map { it.coerceAtMost(capOutlier) }
         val p50 = Indicators.percentile(effectiveHistory, 50.0)
         val p80 = Indicators.percentile(effectiveHistory, 80.0)
         val p90 = Indicators.percentile(effectiveHistory, 90.0)

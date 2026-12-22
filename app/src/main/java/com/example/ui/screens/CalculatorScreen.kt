@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.BacktestReport
 import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
 import com.example.core.LotCalculationResult
@@ -80,9 +81,12 @@ fun CalculatorScreen(
     config: EngineConfig,
     monteCarloResult: MonteCarloResult?,
     isRunningMc: Boolean,
+    backtestReport: BacktestReport?,
+    isRunningBacktest: Boolean,
     resonance: ResonanceMismatchResult,
     onComputeLot: (Double, Double, Double, Double, Double, Double, Double, Double, Double, Double) -> LotCalculationResult,
-    onRunMonteCarlo: (Double, Double, Double, Double, Int) -> Unit
+    onRunMonteCarlo: (Double, Double, Double, Double, Int) -> Unit,
+    onRunBacktest: () -> Unit
 ) {
     val liveEntryDefault = snapshot.activeSignal?.entryPrice ?: snapshot.quote?.mid ?: 2900.0
     val liveSlDefault = snapshot.activeSignal?.stopLoss ?: (liveEntryDefault - maxOf(snapshot.indicators.atrM15 * 1.2, 4.0))
@@ -352,6 +356,91 @@ fun CalculatorScreen(
                             color = InkPrimary
                         )
                     }
+                }
+            }
+        }
+
+        // 4. Free On-Device Historical Backtest Lab (Conservative SL-First + Real Costs)
+        item {
+            TerminalCard {
+                SectionHeader(
+                    title = "Backtest Historis Real (Gratis)",
+                    badge = backtestReport?.let { "${it.barsTested} BAR" } ?: "SIAP",
+                    badgeColor = IceCyan
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Uji langsung APEX-Q, STRAT-X, PULSE-V & Konsensus ≥2/3 pada candle M15 terkalibrasi tanpa lookahead (asumsi konservatif SL dulu + biaya real).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onRunBacktest,
+                    enabled = !isRunningBacktest,
+                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = VoidObsidian),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("run_backtest_button")
+                ) {
+                    if (isRunningBacktest) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = VoidObsidian, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Jalankan Backtest Historis M15", fontWeight = FontWeight.Bold)
+                }
+
+                if (backtestReport != null && backtestReport.rows.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        backtestReport.rows.forEach { row ->
+                            val rowColor = when {
+                                row.totalTrades < 3 -> InkSecondary
+                                row.profitFactor >= 1.20 && row.totalNetR > 0 -> EmeraldBuy
+                                row.totalNetR >= 0 -> BullionGold
+                                else -> CrimsonSell
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ElevatedGraphite)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(row.engineName, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "${row.totalTrades} trade (${row.wins}W/${row.losses}L) · DD ${"%.1f".format(row.maxDrawdownR)}R",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                        color = InkTertiary
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "${"%.0f".format(row.winRatePct)}% · PF ${"%.2f".format(row.profitFactor)}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFont),
+                                        color = rowColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Net ${"%+.2f".format(row.totalNetR)}R",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                        color = rowColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(backtestReport.note, style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+                } else if (backtestReport != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(backtestReport.note, style = MaterialTheme.typography.labelSmall, color = AmberGate)
                 }
             }
         }

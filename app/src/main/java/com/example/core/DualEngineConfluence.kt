@@ -1,6 +1,7 @@
 package com.example.core
 
 import androidx.compose.runtime.Immutable
+import kotlin.math.roundToInt
 
 enum class ConfluenceStatus(val label: String, val shortLabel: String) {
     CONFLUENCE_BUY("KONFLUENSI SEARAH · BUY", "SEARAH BUY"),
@@ -21,9 +22,11 @@ data class DualEngineComparison(
     val companionLabel: String = "NETRAL",
     val stratLabel: String = "NETRAL",
     val pulseLabel: String = "NETRAL",
+    val macroLabel: String = "NETRAL",
     val agreementCount: Int = 0,
-    val totalEngines: Int = 4,
-    val summary: String = "Membandingkan 4 mesin independen: ZF-Core, APEX-Q, STRAT-X, dan PULSE-V."
+    val totalEngines: Int = 5,
+    val weightedConfidencePct: Int = 0,
+    val summary: String = "Membandingkan 5 mesin ortogonal: ZF-Core, APEX-Q, STRAT-X, PULSE-V, dan MACRO-X."
 ) {
     val isStrongConfluence: Boolean
         get() = status == ConfluenceStatus.CONFLUENCE_BUY || status == ConfluenceStatus.CONFLUENCE_SELL
@@ -33,6 +36,9 @@ data class DualEngineComparison(
 
     val isQuadConfluence: Boolean
         get() = isStrongConfluence && agreementCount >= 4
+
+    val isPentaConfluence: Boolean
+        get() = isStrongConfluence && agreementCount >= 5
 }
 
 object DualEngineConfluence {
@@ -42,9 +48,10 @@ object DualEngineConfluence {
         mainHtfBias: String,
         companion: ApexQuantSignal?,
         thirdEngine: StratStructSignal? = null,
-        fourthEngine: PulseVolSignal? = null
+        fourthEngine: PulseVolSignal? = null,
+        fifthEngine: MacroEngineSignal? = null,
+        regime: MarketRegime = MarketRegime.TRANSITION
     ): DualEngineComparison {
-        val mainDir = mainSignal?.direction
         val apexDir = when {
             companion == null || !companion.isActionable -> null
             companion.direction == ApexDirection.BUY -> SignalDirection.BUY
@@ -63,6 +70,21 @@ object DualEngineConfluence {
             fourthEngine.direction == ApexDirection.SELL -> SignalDirection.SELL
             else -> null
         }
+        val macroDir = when {
+            fifthEngine == null || !fifthEngine.isActionable -> null
+            fifthEngine.direction == ApexDirection.BUY -> SignalDirection.BUY
+            fifthEngine.direction == ApexDirection.SELL -> SignalDirection.SELL
+            else -> null
+        }
+
+        // Mixture-of-Experts weights adapted dynamically by market regime
+        val (wZf, wApex, wStrat, wPulse, wMacro) = when (regime) {
+            MarketRegime.TRENDING -> listOf(0.24, 0.24, 0.20, 0.16, 0.16)
+            MarketRegime.RANGING -> listOf(0.32, 0.14, 0.18, 0.16, 0.20)
+            MarketRegime.EARLY_EXPANSION -> listOf(0.22, 0.22, 0.18, 0.24, 0.14)
+            MarketRegime.CHOPPY -> listOf(0.30, 0.14, 0.16, 0.14, 0.26)
+            MarketRegime.TRANSITION -> listOf(0.24, 0.20, 0.20, 0.18, 0.18)
+        }
 
         val mainText = mainSignal?.let { "${it.direction.label} (${it.playbook.code})" } ?: "HTF $mainHtfBias"
         val apexText = companion?.let {
@@ -77,27 +99,41 @@ object DualEngineConfluence {
             if (it.direction == ApexDirection.NEUTRAL) "NETRAL (${it.convictionPct}%)"
             else "${it.direction.label} (${it.convictionPct}%)"
         } ?: "OFFLINE"
+        val macroText = fifthEngine?.let {
+            if (it.direction == ApexDirection.NEUTRAL) "NETRAL (${it.convictionPct}%)"
+            else "${it.direction.label} (${it.convictionPct}%)"
+        } ?: "OFFLINE"
 
-        data class EngineVote(val name: String, val dir: SignalDirection, val key: String, val detail: String)
+        data class EngineVote(val name: String, val dir: SignalDirection, val key: String, val detail: String, val weight: Double)
         val activeVotes = buildList {
-            if (mainSignal != null) add(EngineVote("ZF-Core", mainSignal.direction, mainSignal.idempotencyKey, "PB ${mainSignal.playbook.code}"))
-            if (companion != null && apexDir != null) add(EngineVote("APEX-Q", apexDir, companion.idempotencyKey, "${companion.convictionPct}%"))
-            if (thirdEngine != null && stratDir != null) add(EngineVote("STRAT-X", stratDir, thirdEngine.idempotencyKey, "${thirdEngine.convictionPct}%"))
-            if (fourthEngine != null && pulseDir != null) add(EngineVote("PULSE-V", pulseDir, fourthEngine.idempotencyKey, "${fourthEngine.convictionPct}%"))
+            if (mainSignal != null) add(EngineVote("ZF-Core", mainSignal.direction, mainSignal.idempotencyKey, "PB ${mainSignal.playbook.code}", wZf))
+            if (companion != null && apexDir != null) add(EngineVote("APEX-Q", apexDir, companion.idempotencyKey, "${companion.convictionPct}%", wApex))
+            if (thirdEngine != null && stratDir != null) add(EngineVote("STRAT-X", stratDir, thirdEngine.idempotencyKey, "${thirdEngine.convictionPct}%", wStrat))
+            if (fourthEngine != null && pulseDir != null) add(EngineVote("PULSE-V", pulseDir, fourthEngine.idempotencyKey, "${fourthEngine.convictionPct}%", wPulse))
+            if (fifthEngine != null && macroDir != null) add(EngineVote("MACRO-X", macroDir, fifthEngine.idempotencyKey, "${fifthEngine.convictionPct}%", wMacro))
         }
 
-        val buyVotes = activeVotes.count { it.dir == SignalDirection.BUY }
-        val sellVotes = activeVotes.count { it.dir == SignalDirection.SELL }
         val totalPresent = when {
+            fifthEngine != null -> 5
             fourthEngine != null -> 4
             thirdEngine != null -> 3
             else -> 2
         }
+        val activeWeightSum = activeVotes.sumOf { it.weight }
+        val availWeightSum = listOf(
+            wZf,
+            wApex,
+            if (thirdEngine != null) wStrat else 0.0,
+            if (fourthEngine != null) wPulse else 0.0,
+            if (fifthEngine != null) wMacro else 0.0
+        ).sum().coerceAtLeast(0.01)
 
+        val buyVotes = activeVotes.count { it.dir == SignalDirection.BUY }
+        val sellVotes = activeVotes.count { it.dir == SignalDirection.SELL }
         val hasDirectConflict = buyVotes > 0 && sellVotes > 0
+        val weightedPct = ((activeWeightSum / availWeightSum) * 100.0).roundToInt().coerceIn(0, 100)
 
         return when {
-            // Direct conflict takes priority for safety (unless overwhelmed? No, keep strict safety!)
             hasDirectConflict -> DualEngineComparison(
                 status = ConfluenceStatus.CONFLICT,
                 direction = null,
@@ -106,71 +142,96 @@ object DualEngineConfluence {
                 companionLabel = apexText,
                 stratLabel = stratText,
                 pulseLabel = pulseText,
+                macroLabel = macroText,
                 agreementCount = maxOf(buyVotes, sellVotes),
                 totalEngines = totalPresent,
+                weightedConfidencePct = 0,
                 summary = "Peringatan Konflik: $buyVotes mesin BUY vs $sellVotes mesin SELL. Hindari entry sampai arah sepakat."
             )
 
-            // 4/4 PERFECT SUPER CONFLUENCE
-            activeVotes.size == 4 -> {
+            // 5/5 ABSOLUTE PENTA CONFLUENCE
+            activeVotes.size == 5 -> {
                 val dir = activeVotes.first().dir
                 val status = if (dir == SignalDirection.BUY) ConfluenceStatus.CONFLUENCE_BUY else ConfluenceStatus.CONFLUENCE_SELL
-                val pairKey = activeVotes.joinToString("|") { it.key }
                 DualEngineComparison(
                     status = status,
                     direction = dir,
-                    pairIdempotencyKey = pairKey,
+                    pairIdempotencyKey = "PENTA|${activeVotes.joinToString("|") { it.key }}",
                     mainLabel = mainText,
                     companionLabel = apexText,
                     stratLabel = stratText,
                     pulseLabel = pulseText,
-                    agreementCount = 4,
-                    totalEngines = 4,
-                    summary = "SEMPURNA 4/4! ZF-Core, APEX-Q, STRAT-X, & PULSE-V SEMUA SEPAKAT ${dir.label}!"
+                    macroLabel = macroText,
+                    agreementCount = 5,
+                    totalEngines = 5,
+                    weightedConfidencePct = weightedPct,
+                    summary = "SEMPURNA MUTLAK 5/5 ($weightedPct%)! Teknikal + Makro (DXY/Yield/Silver) SEMUA SEPAKAT ${dir.label}!"
                 )
             }
 
-            // 3/N SUPER KUAT (any 3 agreeing engines with zero opposite votes)
+            // 4/N QUAD CONFLUENCE
+            activeVotes.size == 4 -> {
+                val dir = activeVotes.first().dir
+                val status = if (dir == SignalDirection.BUY) ConfluenceStatus.CONFLUENCE_BUY else ConfluenceStatus.CONFLUENCE_SELL
+                val names = activeVotes.joinToString(", ") { it.name }
+                DualEngineComparison(
+                    status = status,
+                    direction = dir,
+                    pairIdempotencyKey = "QUAD|${activeVotes.joinToString("|") { it.key }}",
+                    mainLabel = mainText,
+                    companionLabel = apexText,
+                    stratLabel = stratText,
+                    pulseLabel = pulseText,
+                    macroLabel = macroText,
+                    agreementCount = 4,
+                    totalEngines = totalPresent,
+                    weightedConfidencePct = weightedPct,
+                    summary = "SUPER KUAT 4/$totalPresent ($weightedPct%)! $names sepakat ${dir.label}."
+                )
+            }
+
+            // 3/N TRIPLE CONFLUENCE
             activeVotes.size == 3 -> {
                 val dir = activeVotes.first().dir
                 val status = if (dir == SignalDirection.BUY) ConfluenceStatus.CONFLUENCE_BUY else ConfluenceStatus.CONFLUENCE_SELL
                 val names = activeVotes.joinToString(", ") { "${it.name} (${it.detail})" }
-                val prefix = if (mainSignal != null) "SUPER3" else "COMP3"
                 DualEngineComparison(
                     status = status,
                     direction = dir,
-                    pairIdempotencyKey = "$prefix|${activeVotes.joinToString("|") { it.key }}",
+                    pairIdempotencyKey = "TRI|${activeVotes.joinToString("|") { it.key }}",
                     mainLabel = mainText,
                     companionLabel = apexText,
                     stratLabel = stratText,
                     pulseLabel = pulseText,
+                    macroLabel = macroText,
                     agreementCount = 3,
                     totalEngines = totalPresent,
-                    summary = "SUPER KUAT 3/$totalPresent! $names sepakat ${dir.label}."
+                    weightedConfidencePct = weightedPct,
+                    summary = "KUAT 3/$totalPresent ($weightedPct%)! $names sepakat ${dir.label}."
                 )
             }
 
-            // 2/N KUAT (ZF + 1 companion OR any 2 independent companions agreeing)
+            // 2/N ALIGNED CONFLUENCE
             activeVotes.size == 2 -> {
                 val dir = activeVotes.first().dir
                 val status = if (dir == SignalDirection.BUY) ConfluenceStatus.CONFLUENCE_BUY else ConfluenceStatus.CONFLUENCE_SELL
                 val names = activeVotes.joinToString(" & ") { "${it.name} (${it.detail})" }
-                val prefix = if (mainSignal != null) "ZF2" else "COMP2"
                 DualEngineComparison(
                     status = status,
                     direction = dir,
-                    pairIdempotencyKey = "$prefix|${activeVotes.joinToString("|") { it.key }}",
+                    pairIdempotencyKey = "DUO|${activeVotes.joinToString("|") { it.key }}",
                     mainLabel = mainText,
                     companionLabel = apexText,
                     stratLabel = stratText,
                     pulseLabel = pulseText,
+                    macroLabel = macroText,
                     agreementCount = 2,
                     totalEngines = totalPresent,
-                    summary = "SEARAH 2/$totalPresent! $names sepakat ${dir.label}."
+                    weightedConfidencePct = weightedPct,
+                    summary = "SEARAH 2/$totalPresent ($weightedPct%)! $names sepakat ${dir.label}."
                 )
             }
 
-            // Single main signal (ZF-Core only)
             activeVotes.size == 1 && mainSignal != null -> DualEngineComparison(
                 status = ConfluenceStatus.SINGLE_MAIN,
                 direction = mainSignal.direction,
@@ -179,12 +240,13 @@ object DualEngineConfluence {
                 companionLabel = apexText,
                 stratLabel = stratText,
                 pulseLabel = pulseText,
+                macroLabel = macroText,
                 agreementCount = 1,
                 totalEngines = totalPresent,
-                summary = "Baru ZF-Core (${mainSignal.playbook.code}) aktif ${mainSignal.direction.label}. Pendamping belum mengonfirmasi (risiko kecil)."
+                weightedConfidencePct = weightedPct,
+                summary = "Baru ZF-Core (${mainSignal.playbook.code}) aktif ${mainSignal.direction.label}. Pendamping belum mengonfirmasi."
             )
 
-            // Single companion matching HTF bias
             activeVotes.size == 1 && (
                 (activeVotes.first().dir == SignalDirection.BUY && mainHtfBias == "BULLISH") ||
                     (activeVotes.first().dir == SignalDirection.SELL && mainHtfBias == "BEARISH")
@@ -198,13 +260,14 @@ object DualEngineConfluence {
                     companionLabel = apexText,
                     stratLabel = stratText,
                     pulseLabel = pulseText,
+                    macroLabel = macroText,
                     agreementCount = 1,
                     totalEngines = totalPresent,
+                    weightedConfidencePct = weightedPct,
                     summary = "${lead.name} (${lead.detail}) searah HTF $mainHtfBias. Menunggu konfirmasi mesin lain."
                 )
             }
 
-            // Single companion alone
             activeVotes.size == 1 -> {
                 val lead = activeVotes.first()
                 DualEngineComparison(
@@ -215,8 +278,10 @@ object DualEngineConfluence {
                     companionLabel = apexText,
                     stratLabel = stratText,
                     pulseLabel = pulseText,
+                    macroLabel = macroText,
                     agreementCount = 1,
                     totalEngines = totalPresent,
+                    weightedConfidencePct = weightedPct,
                     summary = "${lead.name} (${lead.detail}) mendeteksi ${lead.dir.label} mandiri, menunggu validasi mesin lain."
                 )
             }
@@ -229,8 +294,10 @@ object DualEngineConfluence {
                 companionLabel = apexText,
                 stratLabel = stratText,
                 pulseLabel = pulseText,
+                macroLabel = macroText,
                 agreementCount = 0,
                 totalEngines = totalPresent,
+                weightedConfidencePct = 0,
                 summary = "Ke-$totalPresent mesin belum menunjukkan konfirmasi entry searah."
             )
         }

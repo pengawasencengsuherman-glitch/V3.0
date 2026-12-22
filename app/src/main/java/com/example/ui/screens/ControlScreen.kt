@@ -138,8 +138,8 @@ fun ControlScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
-                    title = "Notifikasi Khusus Konfluensi 2/3 & 3/3",
-                    subtitle = "Pola getar khusus saat ZF-Core V3 searah dengan APEX-Q V1 dan/atau STRAT-X V1.",
+                    title = "Notifikasi Khusus Konfluensi 2/5 – 5/5",
+                    subtitle = "Pola getar khusus saat minimal 2 dari 5 mesin (ZF-Core, APEX-Q, STRAT-X, PULSE-V, MACRO-X) searah.",
                     checked = config.notifyOnConfluence,
                     testTag = "confluence_notif_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(notifyOnConfluence = enabled) } }
@@ -147,7 +147,7 @@ fun ControlScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingToggleRow(
                     title = "Suara Sinyal Searah (BUY / SELL)",
-                    subtitle = "Pengumuman suara otomatis saat 2/4, 3/4, atau 4/4 mesin valid searah (offline, tanpa API key).",
+                    subtitle = "Pengumuman suara otomatis saat 2/5 s/d 5/5 mesin valid searah (offline, tanpa API key).",
                     checked = config.voiceAlertOnConfluence,
                     testTag = "voice_alert_toggle_switch",
                     onCheckedChange = { enabled -> onUpdateConfig { it.copy(voiceAlertOnConfluence = enabled) } }

@@ -200,7 +200,9 @@ object ApexQuantEngine {
         // Convert directional conviction into 0..100 integer scale
         val r2Bonus = if (linR2 >= 0.50 && direction != ApexDirection.NEUTRAL) 8.0 else 0.0
         val convictionPct = ((absScore * 100.0) + r2Bonus).roundToInt().coerceIn(0, 100)
+        val exhaust = MarketGuards.checkOverextension(candlesM15, entry, direction, atr10)
         val isActionable = isMarketAlive &&
+            !exhaust.isOverextended &&
             direction != ApexDirection.NEUTRAL &&
             agreeingFactors >= MIN_AGREEING_FACTORS &&
             convictionPct >= ACTIONABLE_CONVICTION_THRESHOLD
@@ -216,6 +218,7 @@ object ApexQuantEngine {
 
         val summary = when {
             !isMarketAlive -> "Volatilitas terlalu sepi — APEX-Q menahan sinyal agar terhindar dari noise."
+            exhaust.isOverextended -> exhaust.reason ?: "APEX-Q menahan entry — tunggu pullback."
             direction == ApexDirection.BUY -> "APEX-Q condong BUY ($bullCount/5 faktor bullish, keyakinan $convictionPct%)."
             direction == ApexDirection.SELL -> "APEX-Q condong SELL ($bearCount/5 faktor bearish, keyakinan $convictionPct%)."
             else -> "APEX-Q netral ($bullCount bull vs $bearCount bear) — tunggu dominasi arah."

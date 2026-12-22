@@ -106,8 +106,10 @@ object StratStructEngine {
         // Independent volatility sizing & dead-market filter
         val atr14 = max(simpleTrueRangeAvg(candlesM15, 14), 1.5)
         val isMarketAlive = entry <= 0.0 || (atr14 / entry) >= 0.0004
+        val exhaust = MarketGuards.checkOverextension(candlesM15, entry, direction, atr14)
         val isActionable = direction != ApexDirection.NEUTRAL &&
             isMarketAlive &&
+            !exhaust.isOverextended &&
             agreeingCount >= MIN_AGREEING_FACTORS &&
             convictionPct >= ACTIONABLE_CONVICTION_THRESHOLD
 
@@ -118,6 +120,7 @@ object StratStructEngine {
         val netRr = max(0.0, (slDist * 1.75 - spread) / max(slDist + spread, 0.1))
 
         val summary = when {
+            exhaust.isOverextended -> exhaust.reason ?: "STRAT-X menahan entry — tunggu pullback."
             isActionable -> "STRAT-X $agreeingCount/5 pilar sepakat ${direction.label} ($convictionPct%). Struktur: $swingState."
             !isMarketAlive -> "Pasar terlalu sepi (volatilitas rendah). STRAT-X menahan sinyal."
             direction == ApexDirection.NEUTRAL -> "Struktur & osilator netral ($convictionPct%). Menunggu BOS/momentum jelas."

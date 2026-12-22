@@ -135,6 +135,8 @@ private fun ZuhriTerminalRoot(viewModel: ZuhriViewModel) {
     val nowTickMs by viewModel.nowTickMs.collectAsStateWithLifecycle()
     val monteCarlo by viewModel.monteCarloResult.collectAsStateWithLifecycle()
     val isRunningMc by viewModel.isRunningMc.collectAsStateWithLifecycle()
+    val backtestReport by viewModel.backtestReport.collectAsStateWithLifecycle()
+    val isRunningBacktest by viewModel.isRunningBacktest.collectAsStateWithLifecycle()
     val resonance by viewModel.resonanceMismatch.collectAsStateWithLifecycle()
 
     // Request POST_NOTIFICATIONS cleanly on Android 13+ before starting 24/5 service
@@ -234,6 +236,8 @@ private fun ZuhriTerminalRoot(viewModel: ZuhriViewModel) {
                             nowTickMs = nowTickMs,
                             monteCarlo = monteCarlo,
                             isRunningMc = isRunningMc,
+                            backtestReport = backtestReport,
+                            isRunningBacktest = isRunningBacktest,
                             resonance = resonance,
                             viewModel = viewModel
                         )
@@ -308,6 +312,8 @@ private fun ZuhriTerminalRoot(viewModel: ZuhriViewModel) {
                         nowTickMs = nowTickMs,
                         monteCarlo = monteCarlo,
                         isRunningMc = isRunningMc,
+                        backtestReport = backtestReport,
+                        isRunningBacktest = isRunningBacktest,
                         resonance = resonance,
                         viewModel = viewModel
                     )
@@ -352,7 +358,7 @@ private fun TerminalTopBar(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (serviceEnabled) "v3.5 · 24/5 · 4 MESIN LIVE" else "v3.5 · MODE UI · 4 MESIN LIVE",
+                    text = if (serviceEnabled) "v3.6 · 24/5 · 5 MESIN LIVE" else "v3.6 · MODE UI · 5 MESIN LIVE",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkSecondary
                 )
@@ -406,6 +412,8 @@ private fun TabContentArea(
     nowTickMs: Long,
     monteCarlo: com.example.core.MonteCarloResult?,
     isRunningMc: Boolean,
+    backtestReport: com.example.core.BacktestReport?,
+    isRunningBacktest: Boolean,
     resonance: com.example.core.ResonanceMismatchResult,
     viewModel: ZuhriViewModel
 ) {
@@ -431,9 +439,12 @@ private fun TabContentArea(
             config = config,
             monteCarloResult = monteCarlo,
             isRunningMc = isRunningMc,
+            backtestReport = backtestReport,
+            isRunningBacktest = isRunningBacktest,
             resonance = resonance,
             onComputeLot = viewModel::computeLotPreview,
-            onRunMonteCarlo = viewModel::runMonteCarlo
+            onRunMonteCarlo = viewModel::runMonteCarlo,
+            onRunBacktest = viewModel::runHistoricalBacktest
         )
         NavTab.CONTROL -> ControlScreen(
             snapshot = snapshot,

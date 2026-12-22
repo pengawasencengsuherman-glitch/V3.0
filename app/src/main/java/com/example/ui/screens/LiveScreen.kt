@@ -701,9 +701,13 @@ private fun DualEngineConfluenceCard(
     val apex = snapshot.apexSignal
     val strat = snapshot.stratSignal
     val pulse = snapshot.pulseSignal
+    val macro = snapshot.macroSignal
+    val isPenta = conf.isPentaConfluence
     val isQuad = conf.isQuadConfluence
     val isTriple = conf.isTripleConfluence
     val borderColor = when {
+        isPenta && conf.direction == SignalDirection.BUY -> EmeraldBuy
+        isPenta && conf.direction == SignalDirection.SELL -> CrimsonSell
         isTriple && conf.direction == SignalDirection.BUY -> EmeraldBuy
         isTriple && conf.direction == SignalDirection.SELL -> CrimsonSell
         conf.status == com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy.copy(alpha = 0.85f)
@@ -728,12 +732,12 @@ private fun DualEngineConfluenceCard(
         com.example.core.ConfluenceStatus.SINGLE_COMPANION -> CyanDim
         else -> ElevatedGraphite
     }
+    val dirText = conf.direction?.label ?: ""
     val badgeLabel = when {
-        isQuad && conf.direction == SignalDirection.BUY -> "4/4 BUY"
-        isQuad && conf.direction == SignalDirection.SELL -> "4/4 SELL"
-        isTriple && conf.direction == SignalDirection.BUY -> "${conf.agreementCount}/${conf.totalEngines} BUY"
-        isTriple && conf.direction == SignalDirection.SELL -> "${conf.agreementCount}/${conf.totalEngines} SELL"
-        conf.isStrongConfluence -> "${conf.agreementCount}/${conf.totalEngines} ${conf.direction?.label ?: ""}".trim()
+        isPenta -> "5/5 $dirText · ${conf.weightedConfidencePct}%".trim()
+        isQuad -> "4/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
+        isTriple -> "${conf.agreementCount}/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
+        conf.isStrongConfluence -> "${conf.agreementCount}/${conf.totalEngines} $dirText · ${conf.weightedConfidencePct}%".trim()
         else -> conf.status.shortLabel
     }
 
@@ -743,8 +747,8 @@ private fun DualEngineConfluenceCard(
             .clickable { onOpenEngineTab() }
             .testTag("dual_engine_confluence_card"),
         shape = RoundedCornerShape(14.dp),
-        color = if (conf.isStrongConfluence) badgeBg.copy(alpha = if (isQuad) 0.72f else if (isTriple) 0.58f else 0.42f) else CarbonSurface,
-        border = BorderStroke(if (isQuad) 2.5.dp else if (isTriple) 2.dp else if (conf.isStrongConfluence) 1.5.dp else 1.dp, borderColor)
+        color = if (conf.isStrongConfluence) badgeBg.copy(alpha = if (isPenta) 0.84f else if (isQuad) 0.72f else if (isTriple) 0.58f else 0.42f) else CarbonSurface,
+        border = BorderStroke(if (isPenta) 3.dp else if (isQuad) 2.5.dp else if (isTriple) 2.dp else if (conf.isStrongConfluence) 1.5.dp else 1.dp, borderColor)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -753,7 +757,7 @@ private fun DualEngineConfluenceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "KOMPARASI 4 MESIN INDEPENDEN",
+                    text = "KOMPARASI 5 MESIN ORTOGONAL",
                     style = MaterialTheme.typography.labelLarge,
                     color = if (conf.isStrongConfluence) ChampagneGold else InkSecondary
                 )
@@ -763,6 +767,33 @@ private fun DualEngineConfluenceCard(
                     bgColor = badgeBg,
                     showDot = conf.isStrongConfluence
                 )
+            }
+
+            if (!snapshot.globalSafety.isSafeForConfluenceAlert) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AmberDim.copy(alpha = 0.65f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = AmberGate,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = snapshot.globalSafety.blockingReason ?: "Alert global ditahan demi keamanan.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberGate,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -827,6 +858,21 @@ private fun DualEngineConfluenceCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            MetricCell(
+                label = "MACRO-X V1 (MAKRO · DXY / US10Y / XAG / SMT)",
+                value = macro?.let { if (it.isActionable) it.direction.label else "NETRAL" } ?: "—",
+                valueColor = when {
+                    macro == null -> InkSecondary
+                    macro.direction == com.example.core.ApexDirection.BUY && macro.isActionable -> EmeraldBuy
+                    macro.direction == com.example.core.ApexDirection.SELL && macro.isActionable -> CrimsonSell
+                    else -> InkSecondary
+                },
+                subtext = macro?.let { "Skor ${it.convictionPct}% · Sumber eksternal non-candle emas" } ?: "Memuat data DXY/US10Y/XAG…",
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -951,6 +997,51 @@ private fun DualEngineConfluenceCard(
                     }
                 }
             }
+            if (macro != null && macro.factors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("MACRO-X (DXY · US10Y · Silver · SMT · Likuiditas)", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    macro.factors.forEach { f ->
+                        val fc = when {
+                            f.vote > 0 -> EmeraldBuy
+                            f.vote < 0 -> CrimsonSell
+                            else -> InkTertiary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(fc.copy(alpha = 0.14f))
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (f.id) {
+                                    "dxy" -> "DXY"
+                                    "us10y" -> "10Y"
+                                    "silver" -> "XAG"
+                                    "smt" -> "SMT"
+                                    else -> "LIQ"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                                color = fc,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Shadow Live: ${snapshot.shadowSummary}",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                color = IceCyan
+            )
         }
     }
 }
@@ -963,6 +1054,8 @@ private fun SimpleVerdictCard(
     var showGuide by rememberSaveable { mutableStateOf(false) }
 
     val (accent, accentBg, icon) = when (state.verdict) {
+        SimpleActionVerdict.PENTA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
+        SimpleActionVerdict.PENTA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
         SimpleActionVerdict.QUAD_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
         SimpleActionVerdict.QUAD_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
         SimpleActionVerdict.TRIPLE_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
@@ -975,13 +1068,17 @@ private fun SimpleVerdictCard(
         SimpleActionVerdict.WAIT -> Triple(BullionGold, GoldContainer.copy(alpha = 0.7f), Icons.Rounded.HourglassTop)
     }
 
-    val isStrong = state.verdict == SimpleActionVerdict.QUAD_BUY ||
+    val isPenta = state.verdict == SimpleActionVerdict.PENTA_BUY ||
+        state.verdict == SimpleActionVerdict.PENTA_SELL
+    val isStrong = isPenta ||
+        state.verdict == SimpleActionVerdict.QUAD_BUY ||
         state.verdict == SimpleActionVerdict.QUAD_SELL ||
         state.verdict == SimpleActionVerdict.TRIPLE_BUY ||
         state.verdict == SimpleActionVerdict.TRIPLE_SELL ||
         state.verdict == SimpleActionVerdict.STRONG_BUY ||
         state.verdict == SimpleActionVerdict.STRONG_SELL
-    val isTriple = state.verdict == SimpleActionVerdict.QUAD_BUY ||
+    val isTriple = isPenta ||
+        state.verdict == SimpleActionVerdict.QUAD_BUY ||
         state.verdict == SimpleActionVerdict.QUAD_SELL ||
         state.verdict == SimpleActionVerdict.TRIPLE_BUY ||
         state.verdict == SimpleActionVerdict.TRIPLE_SELL
@@ -991,8 +1088,8 @@ private fun SimpleVerdictCard(
             .fillMaxWidth()
             .testTag("simple_verdict_card"),
         shape = RoundedCornerShape(16.dp),
-        color = accentBg.copy(alpha = if (isTriple) 0.85f else if (isStrong) 0.72f else 0.42f),
-        border = BorderStroke(if (isTriple) 2.5.dp else if (isStrong) 2.dp else 1.2.dp, accent.copy(alpha = if (isStrong) 1f else 0.7f))
+        color = accentBg.copy(alpha = if (isPenta) 0.92f else if (isTriple) 0.85f else if (isStrong) 0.72f else 0.42f),
+        border = BorderStroke(if (isPenta) 3.dp else if (isTriple) 2.5.dp else if (isStrong) 2.dp else 1.2.dp, accent.copy(alpha = if (isStrong) 1f else 0.7f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -1092,6 +1189,25 @@ private fun SimpleVerdictCard(
                 }
             }
 
+            if (state.zoneText != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(VoidObsidian.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = state.zoneText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
+                        color = ChampagneGold,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier
@@ -1134,7 +1250,7 @@ private fun SimpleVerdictCard(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GuideStepRow("1", "Lihat Judul Utama", "4/4 SEMPURNA = semua mesin sepakat (terkuat!). 3/4 SUPER KUAT = 3 sepakat. 2/4 KUAT = 2 searah. 1/4 = setengah lot. TUNGGU / KONFLIK = jangan entry.")
+                    GuideStepRow("1", "Lihat Judul Utama", "5/5 MUTLAK = Teknikal + Makro sepakat (terkuat!). 4/5 SEMPURNA = 4 sepakat. 3/5 SUPER KUAT = 3 sepakat. 2/5 KUAT = 2 searah. 1/5 = setengah lot. TUNGGU / KONFLIK = jangan entry.")
                     GuideStepRow("2", "Pasang 3 Angka Wajib", "Salin ENTRY, SL WAJIB, dan TP1. Saat TP1 tercapai, ambil 50% profit lalu geser SL ke BE (modal aman).")
                     GuideStepRow("3", "Patuhi LOT & Kalibrasi", "Pakai angka LOT agar risiko tetap terkendali. Harga candle sudah dikalibrasi otomatis ke Spot (${if (kotlin.math.abs(basisOffsetUsd) > 0.05) String.format(Locale.US, "%+.2f", basisOffsetUsd) else "$0.00"}).")
                 }

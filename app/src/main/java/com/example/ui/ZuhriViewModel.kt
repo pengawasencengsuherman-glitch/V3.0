@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ZuhriApp
 import com.example.core.AuditLogItem
+import com.example.core.BacktestEngine
+import com.example.core.BacktestReport
+import com.example.core.BasisCalibrator
 import com.example.core.ChartTimeframe
 import com.example.core.EngineConfig
 import com.example.core.EngineSnapshot
@@ -73,6 +76,12 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isRunningMc = MutableStateFlow(false)
     val isRunningMc: StateFlow<Boolean> = _isRunningMc.asStateFlow()
+
+    private val _backtestReport = MutableStateFlow<BacktestReport?>(null)
+    val backtestReport: StateFlow<BacktestReport?> = _backtestReport.asStateFlow()
+
+    private val _isRunningBacktest = MutableStateFlow(false)
+    val isRunningBacktest: StateFlow<Boolean> = _isRunningBacktest.asStateFlow()
 
     val resonanceMismatch: StateFlow<ResonanceMismatchResult> = combine(signals, config) { sigs, cfg ->
         val closed = sigs.filter {
@@ -222,6 +231,28 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
             }
             _monteCarloResult.value = result
             _isRunningMc.value = false
+        }
+    }
+
+    fun runHistoricalBacktest() {
+        if (_isRunningBacktest.value) return
+        _isRunningBacktest.value = true
+        viewModelScope.launch {
+            val snap = snapshot.value
+            val cfg = config.value
+            val report = withContext(Dispatchers.Default) {
+                val calM15 = BasisCalibrator.alignToSpot(snap.candlesM15, snap.quote).candles
+                val calH1 = BasisCalibrator.alignToSpot(snap.candlesH1, snap.quote).candles
+                BacktestEngine.run(
+                    candlesM15 = calM15,
+                    candlesH1 = calH1,
+                    spreadUsd = snap.quote?.spreadPrice ?: 0.25,
+                    slippageUsd = cfg.slippageBufferUsd,
+                    commissionPerOzUsd = cfg.commissionRtPerLot / cfg.contractSizeOz.coerceAtLeast(1.0)
+                )
+            }
+            _backtestReport.value = report
+            _isRunningBacktest.value = false
         }
     }
 }

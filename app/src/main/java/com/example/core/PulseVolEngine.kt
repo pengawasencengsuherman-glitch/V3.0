@@ -106,8 +106,10 @@ object PulseVolEngine {
         }
 
         val isMarketAlive = entry <= 0.0 || (atr14 / entry) >= 0.00035
+        val exhaust = MarketGuards.checkOverextension(candlesM15, entry, direction, atr14)
         val isActionable = direction != ApexDirection.NEUTRAL &&
             isMarketAlive &&
+            !exhaust.isOverextended &&
             agreeingCount >= MIN_AGREEING_FACTORS &&
             convictionPct >= ACTIONABLE_CONVICTION_THRESHOLD
 
@@ -118,6 +120,7 @@ object PulseVolEngine {
         val netRr = max(0.0, (slDist * 1.70 - spread) / max(slDist + spread, 0.1))
 
         val summary = when {
+            exhaust.isOverextended -> exhaust.reason ?: "PULSE-V menahan entry — tunggu retest."
             isActionable -> "PULSE-V ${direction.label} ($convictionPct%): $agreeingCount/5 pilar volatilitas & FVG searah ($sqState · $fvgState)."
             direction != ApexDirection.NEUTRAL -> "PULSE-V condong ${direction.label} ($convictionPct%), tunggu konfirmasi ≥${ACTIONABLE_CONVICTION_THRESHOLD}% & 3/5 pilar."
             else -> "PULSE-V netral ($sqState · $fvgState). Belum ada ledakan impuls searah."

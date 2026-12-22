@@ -14,10 +14,15 @@ import com.example.core.IndicatorSnapshot
 import com.example.core.Indicators
 import com.example.core.LiveQuote
 import com.example.core.MacroSnapshot
+import com.example.core.BacktestReport
+import com.example.core.BacktestEngine
+import com.example.core.MacroIntermarketEngine
+import com.example.core.MarketGuards
 import com.example.core.MarketRegime
 import com.example.core.MarketSession
 import com.example.core.MarketSessionClock
 import com.example.core.PulseVolEngine
+import com.example.core.SignalDirection
 import com.example.core.SignalStatus
 import com.example.core.StratStructEngine
 import com.example.core.StressTier
@@ -95,6 +100,13 @@ class ZuhriRepository(
     private val rollingSpreadSamples = ArrayDeque<Double>()
     private val rangingZDriftSamples = ArrayDeque<Double>()
     private var currentConfig: EngineConfig = EngineConfig()
+
+    // Lightweight live Bid/Ask shadow paper-tracker for confluence accuracy transparency
+    private data class ShadowPosition(val key: String, val dir: SignalDirection, val entry: Double, val sl: Double, val tp1: Double)
+    private var activeShadow: ShadowPosition? = null
+    private var shadowWins = 0
+    private var shadowLosses = 0
+    private var shadowNetR = 0.0
 
     private var lastOhlcvSyncMs = 0L
     private var lastMacroSyncMs = 0L
@@ -235,7 +247,7 @@ class ZuhriRepository(
                 val zDrift = (c.close - vwap) / atr
                 val medVol = Indicators.medianVolumeSameHour(window, c.timestampMs, 20)
                 val vRatio = max(0.0, c.volume) / max(medVol, 1.0)
-                val sRaw = vRatio * abs(zDrift)
+                val sRaw = ZfCoreEngine.computeSRawValue(zDrift, vRatio)
                 val adx = Indicators.wilderAdx(window, 14)
                 val er = Indicators.kaufmanEr(window.map { it.close }, 14)
                 val regime = ZfCoreEngine.classifyRegime2x2(adx, er)
@@ -422,17 +434,18 @@ class ZuhriRepository(
         // Closed bar volume avoids V_ratio collapsing to ~0.10 at minute 1 of a forming candle
         val currentVol = evalM15.lastOrNull()?.volume ?: medVol
 
-        // Instant in-memory warmup seed from Spot-calibrated M15 bars so app never stalls in WARMUP if Yahoo 60d fails
+        // Instant in-memory warmup seed using SINGLE-SOURCE-OF-TRUTH sRaw + rolling per-bar ATR(14)
         if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS && evalM15.size >= 60) {
             val seedSamples = ArrayList<Double>()
             val seedStart = max(20, evalM15.size - 160)
             for (idx in seedStart until evalM15.size) {
                 val bar = evalM15[idx]
+                val window = evalM15.subList(max(0, idx - 20), idx + 1)
+                val localAtr = max(Indicators.wilderAtr(window, 14), 0.5)
                 val vwapAtBar = vwapSeries.getOrNull(idx) ?: bar.close
-                val localAtr = max(atrM15, 1.5)
                 val z = (bar.close - vwapAtBar) / localAtr
-                val vr = if (medVol > 1.0 && bar.volume > 0.0) (bar.volume / medVol).coerceIn(0.4, 3.0) else 1.0
-                val s = abs(z) * (0.65 + 0.35 * vr)
+                val vr = if (medVol > 1.0 && bar.volume > 0.0) bar.volume / medVol else 1.0
+                val s = ZfCoreEngine.computeSRawValue(z, vr)
                 if (s.isFinite()) seedSamples.add(s)
             }
             if (seedSamples.size >= ZfCoreEngine.MIN_WARMUP_SESSIONS) {
@@ -655,31 +668,114 @@ class ZuhriRepository(
             candlesH1 = alignedH1
         )
 
-        // Compare all 4 strictly independent engines (ZF-Core, APEX-Q, STRAT-X, PULSE-V)
+        // Independent Intermarket Engine 4 (MACRO-X V1) — ZERO gold candles! Reads DXY, US10Y, Silver & SMT
+        val macroSignal = MacroIntermarketEngine.evaluate(
+            nowMs = nowMs,
+            macro = curr.macro,
+            quote = quote,
+            atrM5 = atrM5,
+            session = session
+        )
+
+        // Hard Global Safety Gate applied to ALL confluence push/voice alerts (blocks news/rollover/fracture traps)
+        val globalSafety = MarketGuards.evaluateGlobalAlertSafety(
+            session = session,
+            minutesToHighImpactNews = minsToNews,
+            spreadPrice = quote?.spreadPrice ?: 0.0,
+            atrM5 = atrM5,
+            systemState = systemState,
+            stressTier = stress.tier
+        )
+
+        // Compare all 5 orthogonal engines with Regime-Weighted Mixture-of-Experts scoring
         val confluence = DualEngineConfluence.compare(
             mainSignal = activeSig,
             mainHtfBias = indicators.htfBias,
             companion = apexSignal,
             thirdEngine = stratSignal,
-            fourthEngine = pulseSignal
+            fourthEngine = pulseSignal,
+            fifthEngine = macroSignal,
+            regime = activeRegime
         )
+
+        // Compute 2-stage institutional pullback zone whenever an actionable setup exists
+        val refDir = confluence.direction ?: activeSig?.direction
+        val refEntry = activeSig?.entryPrice
+            ?: apexSignal?.takeIf { it.isActionable }?.entryPrice
+            ?: stratSignal?.takeIf { it.isActionable }?.entryPrice
+            ?: pulseSignal?.takeIf { it.isActionable }?.entryPrice
+        val refSl = activeSig?.stopLoss
+            ?: apexSignal?.takeIf { it.isActionable }?.stopLoss
+            ?: stratSignal?.takeIf { it.isActionable }?.stopLoss
+            ?: pulseSignal?.takeIf { it.isActionable }?.stopLoss
+        val refTp1 = activeSig?.tp1Price
+            ?: apexSignal?.takeIf { it.isActionable }?.tp1Price
+            ?: stratSignal?.takeIf { it.isActionable }?.tp1Price
+            ?: pulseSignal?.takeIf { it.isActionable }?.tp1Price
+
+        val pullbackZone = if (refDir != null && refEntry != null && refSl != null) {
+            MarketGuards.buildPullbackZone(refDir, refEntry, refSl, atrM15)
+        } else null
+
         val pairKey = confluence.pairIdempotencyKey
-        if (confluence.isStrongConfluence && pairKey != null && pairKey != lastNotifiedConfluenceKey) {
+        if (confluence.isStrongConfluence &&
+            globalSafety.isSafeForConfluenceAlert &&
+            pairKey != null &&
+            pairKey != lastNotifiedConfluenceKey
+        ) {
             lastNotifiedConfluenceKey = pairKey
             logAudit(
                 "CONFLUENCE",
                 when {
-                    confluence.isQuadConfluence -> "SEMPURNA 4/4 · ${confluence.direction?.label}"
+                    confluence.isPentaConfluence -> "MUTLAK 5/5 · ${confluence.direction?.label}"
+                    confluence.isQuadConfluence -> "SEMPURNA 4/${confluence.totalEngines} · ${confluence.direction?.label}"
                     confluence.isTripleConfluence -> "SUPER KUAT 3/${confluence.totalEngines} · ${confluence.direction?.label}"
                     else -> "SEARAH ${confluence.agreementCount}/${confluence.totalEngines} · ${confluence.direction?.label}"
                 },
                 confluence.summary
             )
             if (config.notifyOnConfluence) {
-                notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, pulseSignal, confluence)
+                notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, pulseSignal, macroSignal, confluence)
             }
             if (config.voiceAlertOnConfluence) {
                 notifier.speakConfluence(activeSig, confluence)
+            }
+            // Open real Bid/Ask shadow tracking position when none is open
+            if (activeShadow == null && quote != null && refDir != null && refSl != null && refTp1 != null) {
+                val realisticEntry = if (refDir == SignalDirection.BUY) quote.ask else quote.bid
+                activeShadow = ShadowPosition(pairKey, refDir, realisticEntry, refSl, refTp1)
+            }
+        }
+
+        // Evaluate open Bid/Ask shadow paper trade against real live quote
+        val openShadow = activeShadow
+        if (openShadow != null && quote != null) {
+            val slDist = abs(openShadow.entry - openShadow.sl).coerceAtLeast(0.5)
+            val tpDist = abs(openShadow.tp1 - openShadow.entry).coerceAtLeast(0.5)
+            val exitPrice = if (openShadow.dir == SignalDirection.BUY) quote.bid else quote.ask
+            val hitSl = if (openShadow.dir == SignalDirection.BUY) exitPrice <= openShadow.sl else exitPrice >= openShadow.sl
+            val hitTp = if (openShadow.dir == SignalDirection.BUY) exitPrice >= openShadow.tp1 else exitPrice <= openShadow.tp1
+            if (hitSl) {
+                shadowLosses++
+                shadowNetR -= 1.0
+                activeShadow = null
+                logAudit("INFO", "Shadow SL (-1.00R)", "Total: ${shadowWins}W/${shadowLosses}L (${"%+.2f".format(shadowNetR)}R)")
+            } else if (hitTp) {
+                val r = tpDist / slDist
+                shadowWins++
+                shadowNetR += r
+                activeShadow = null
+                logAudit("SIGNAL", "Shadow TP1 (+${"%.2f".format(r)}R)", "Total: ${shadowWins}W/${shadowLosses}L (${"%+.2f".format(shadowNetR)}R)")
+            }
+        }
+
+        val shadowTotal = shadowWins + shadowLosses
+        val shadowSummary = when {
+            shadowTotal == 0 && activeShadow != null -> "Shadow aktif: ${activeShadow!!.dir.label} @ ${"%.2f".format(activeShadow!!.entry)}"
+            shadowTotal == 0 -> "Belum ada hasil shadow live (menunggu sinyal searah aman)."
+            else -> {
+                val wr = (shadowWins.toDouble() / shadowTotal) * 100.0
+                "Shadow Live: ${shadowWins}W/${shadowLosses}L (${"%.0f".format(wr)}% · ${"%+.2f".format(shadowNetR)}R)"
             }
         }
 
@@ -697,6 +793,10 @@ class ZuhriRepository(
             apexSignal = apexSignal,
             stratSignal = stratSignal,
             pulseSignal = pulseSignal,
+            macroSignal = macroSignal,
+            globalSafety = globalSafety,
+            pullbackZone = pullbackZone,
+            shadowSummary = shadowSummary,
             confluence = confluence,
             basisOffsetUsd = calM15.offsetUsd,
             zfDiagnosticNote = zfDiagnosticNote,

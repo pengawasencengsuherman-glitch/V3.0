@@ -4,14 +4,16 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.abs
 
 enum class SimpleActionVerdict(val headline: String, val badge: String) {
-    QUAD_BUY("BUY SEMPURNA (4/4)", "4/4 SEPAKAT"),
-    QUAD_SELL("SELL SEMPURNA (4/4)", "4/4 SEPAKAT"),
-    TRIPLE_BUY("BUY SUPER KUAT (3/4)", "3/4 SEPAKAT"),
-    TRIPLE_SELL("SELL SUPER KUAT (3/4)", "3/4 SEPAKAT"),
-    STRONG_BUY("BUY KUAT (2/4)", "2/4 SEARAH"),
-    STRONG_SELL("SELL KUAT (2/4)", "2/4 SEARAH"),
-    SINGLE_BUY("BUY (1/4 MESIN)", "MODERAT"),
-    SINGLE_SELL("SELL (1/4 MESIN)", "MODERAT"),
+    PENTA_BUY("BUY MUTLAK (5/5)", "5/5 SEPAKAT"),
+    PENTA_SELL("SELL MUTLAK (5/5)", "5/5 SEPAKAT"),
+    QUAD_BUY("BUY SEMPURNA (4/5)", "4/5 SEPAKAT"),
+    QUAD_SELL("SELL SEMPURNA (4/5)", "4/5 SEPAKAT"),
+    TRIPLE_BUY("BUY SUPER KUAT (3/5)", "3/5 SEPAKAT"),
+    TRIPLE_SELL("SELL SUPER KUAT (3/5)", "3/5 SEPAKAT"),
+    STRONG_BUY("BUY KUAT (2/5)", "2/5 SEARAH"),
+    STRONG_SELL("SELL KUAT (2/5)", "2/5 SEARAH"),
+    SINGLE_BUY("BUY (1/5 MESIN)", "MODERAT"),
+    SINGLE_SELL("SELL (1/5 MESIN)", "MODERAT"),
     AVOID_CONFLICT("HINDARI (KONFLIK)", "BERLAWANAN"),
     WAIT("TUNGGU", "BELUM AMAN")
 }
@@ -19,13 +21,14 @@ enum class SimpleActionVerdict(val headline: String, val badge: String) {
 @Immutable
 data class SimpleSignalCardState(
     val verdict: SimpleActionVerdict = SimpleActionVerdict.WAIT,
-    val oneLineReason: String = "Menunggu data live dan konfirmasi 4 mesin independen.",
+    val oneLineReason: String = "Menunggu data live dan konfirmasi 5 mesin independen.",
     val entryPrice: Double? = null,
     val stopLoss: Double? = null,
     val takeProfit: Double? = null,
     val safeLots: Double? = null,
     val netRr: Double? = null,
-    val checklistSummary: String = "ZF:— · APEX:— · STRAT:— · PULSE:—"
+    val zoneText: String? = null,
+    val checklistSummary: String = "ZF:— · APX:— · STR:— · PLS:— · MAC:—"
 )
 
 /**
@@ -81,6 +84,7 @@ object BasisCalibrator {
         val apex = snapshot.apexSignal
         val strat = snapshot.stratSignal
         val pulse = snapshot.pulseSignal
+        val macro = snapshot.macroSignal
         val conf = snapshot.confluence
 
         val zfSummary = main?.let { "ZF:${it.direction.label}" }
@@ -94,7 +98,19 @@ object BasisCalibrator {
         val pulseSummary = pulse?.let {
             if (it.isActionable) "PLS:${it.direction.label}" else "PLS:${it.convictionPct}%"
         } ?: "PLS:—"
-        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary"
+        val macroSummary = macro?.let {
+            if (it.isActionable) "MAC:${it.direction.label}" else "MAC:${it.convictionPct}%"
+        } ?: "MAC:—"
+        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary · $macroSummary"
+
+        // Hard safety gate overrides companion alerts during news / rollover / fracture
+        if (!snapshot.globalSafety.isSafeForConfluenceAlert && main == null) {
+            return SimpleSignalCardState(
+                verdict = SimpleActionVerdict.WAIT,
+                oneLineReason = snapshot.globalSafety.blockingReason ?: "Filter keamanan global menahan alert baru.",
+                checklistSummary = checkLine
+            )
+        }
 
         // Pick best available execution levels in priority order: ZF -> APEX -> STRAT -> PULSE
         val refEntry = main?.entryPrice
@@ -114,16 +130,29 @@ object BasisCalibrator {
             ?: strat?.takeIf { it.isActionable }?.netRr
             ?: pulse?.takeIf { it.isActionable }?.netRr
         val refLots = main?.suggestedLots?.takeIf { it > 0.0 }
+        val zoneTxt = snapshot.pullbackZone?.label
 
         return when {
-            conf.isQuadConfluence && conf.direction != null -> SimpleSignalCardState(
-                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.QUAD_BUY else SimpleActionVerdict.QUAD_SELL,
-                oneLineReason = "SEMUA 4 MESIN INDEPENDEN SEPAKAT ${conf.direction.label}! Konfluensi tertinggi.",
+            conf.isPentaConfluence && conf.direction != null -> SimpleSignalCardState(
+                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.PENTA_BUY else SimpleActionVerdict.PENTA_SELL,
+                oneLineReason = conf.summary,
                 entryPrice = refEntry,
                 stopLoss = refSl,
                 takeProfit = refTp,
                 safeLots = refLots,
                 netRr = refRr,
+                zoneText = zoneTxt,
+                checklistSummary = checkLine
+            )
+            conf.isQuadConfluence && conf.direction != null -> SimpleSignalCardState(
+                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.QUAD_BUY else SimpleActionVerdict.QUAD_SELL,
+                oneLineReason = conf.summary,
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
+                zoneText = zoneTxt,
                 checklistSummary = checkLine
             )
             conf.isTripleConfluence && conf.direction != null -> SimpleSignalCardState(
@@ -134,6 +163,7 @@ object BasisCalibrator {
                 takeProfit = refTp,
                 safeLots = refLots,
                 netRr = refRr,
+                zoneText = zoneTxt,
                 checklistSummary = checkLine
             )
             conf.status == ConfluenceStatus.CONFLUENCE_BUY && refEntry != null -> SimpleSignalCardState(
@@ -144,6 +174,7 @@ object BasisCalibrator {
                 takeProfit = refTp,
                 safeLots = refLots,
                 netRr = refRr,
+                zoneText = zoneTxt,
                 checklistSummary = checkLine
             )
             conf.status == ConfluenceStatus.CONFLUENCE_SELL && refEntry != null -> SimpleSignalCardState(
@@ -154,6 +185,7 @@ object BasisCalibrator {
                 takeProfit = refTp,
                 safeLots = refLots,
                 netRr = refRr,
+                zoneText = zoneTxt,
                 checklistSummary = checkLine
             )
             conf.status == ConfluenceStatus.CONFLICT -> SimpleSignalCardState(
@@ -169,6 +201,7 @@ object BasisCalibrator {
                 takeProfit = main.tp1Price,
                 safeLots = refLots,
                 netRr = main.netRr,
+                zoneText = zoneTxt,
                 checklistSummary = checkLine
             )
             refEntry != null -> {
@@ -184,6 +217,7 @@ object BasisCalibrator {
                     stopLoss = refSl,
                     takeProfit = refTp,
                     netRr = refRr,
+                    zoneText = zoneTxt,
                     checklistSummary = checkLine
                 )
             }

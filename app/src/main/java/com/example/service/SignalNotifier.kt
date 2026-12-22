@@ -147,10 +147,11 @@ class SignalNotifier(private val context: Context) {
         companion: ApexQuantSignal?,
         thirdEngine: com.example.core.StratStructSignal?,
         fourthEngine: com.example.core.PulseVolSignal?,
+        fifthEngine: com.example.core.MacroEngineSignal?,
         comparison: DualEngineComparison
     ) {
         if (!canPostNotifications()) return
-        val dir = comparison.direction?.label ?: mainSignal?.direction?.label ?: companion?.direction?.label ?: thirdEngine?.direction?.label ?: fourthEngine?.direction?.label ?: return
+        val dir = comparison.direction?.label ?: mainSignal?.direction?.label ?: companion?.direction?.label ?: thirdEngine?.direction?.label ?: fourthEngine?.direction?.label ?: fifthEngine?.direction?.label ?: return
         val entry = mainSignal?.entryPrice
             ?: companion?.takeIf { it.isActionable }?.entryPrice
             ?: thirdEngine?.takeIf { it.isActionable }?.entryPrice
@@ -164,20 +165,23 @@ class SignalNotifier(private val context: Context) {
             ?: thirdEngine?.takeIf { it.isActionable }?.tp1Price
             ?: fourthEngine?.takeIf { it.isActionable }?.tp1Price ?: return
         val title = when {
-            comparison.isQuadConfluence -> "SEMPURNA 4/4 SEARAH $dir · XAUUSD"
-            comparison.isTripleConfluence -> "SUPER KUAT ${comparison.agreementCount}/${comparison.totalEngines} SEARAH $dir · XAUUSD"
+            comparison.isPentaConfluence -> "MUTLAK 5/5 SEARAH $dir · XAUUSD"
+            comparison.isQuadConfluence -> "SEMPURNA 4/${comparison.totalEngines} SEARAH $dir · XAUUSD"
+            comparison.isTripleConfluence -> "SUPER KUAT 3/${comparison.totalEngines} SEARAH $dir · XAUUSD"
             else -> "KONFLUENSI ${comparison.agreementCount}/${comparison.totalEngines} SEARAH $dir · XAUUSD"
         }
         val parts = buildList {
-            mainSignal?.let { add("ZF-Core ${it.direction.label} (${it.playbook.code})") }
+            mainSignal?.let { add("ZF-Core (${it.playbook.code})") }
             companion?.takeIf { it.isActionable }?.let { add("APEX-Q ${it.convictionPct}%") }
             thirdEngine?.takeIf { it.isActionable }?.let { add("STRAT-X ${it.convictionPct}%") }
             fourthEngine?.takeIf { it.isActionable }?.let { add("PULSE-V ${it.convictionPct}%") }
+            fifthEngine?.takeIf { it.isActionable }?.let { add("MACRO-X ${it.convictionPct}%") }
         }.joinToString(" + ")
         val body = String.format(
             Locale.US,
-            "%s | Entry %.2f · SL %.2f · TP1 %.2f",
+            "%s (%d%% bobot) | Entry %.2f · SL %.2f · TP1 %.2f",
             parts,
+            comparison.weightedConfidencePct,
             entry,
             sl,
             tp1
@@ -185,7 +189,7 @@ class SignalNotifier(private val context: Context) {
         val extra = if (mainSignal != null && mainSignal.suggestedLots > 0.0) {
             "\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R"
         } else {
-            "\nKonfluensi independen aktif — patuhi manajemen risiko dan SL wajib."
+            "\nKonfluensi aman lolos gate berita & spread — wajib patuhi SL."
         }
         val notif = NotificationCompat.Builder(context, CHANNEL_CONFLUENCE)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
