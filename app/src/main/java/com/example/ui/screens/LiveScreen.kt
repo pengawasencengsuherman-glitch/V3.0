@@ -1153,8 +1153,6 @@ private fun SimpleVerdictCard(
         SimpleActionVerdict.WAIT -> Triple(BullionGold, GoldContainer.copy(alpha = 0.7f), Icons.Rounded.HourglassTop)
     }
 
-    val isPenta = state.verdict == SimpleActionVerdict.PENTA_BUY ||
-        state.verdict == SimpleActionVerdict.PENTA_SELL
     val isPenta = state.verdict == SimpleActionVerdict.HEXA_BUY ||
         state.verdict == SimpleActionVerdict.HEXA_SELL ||
         state.verdict == SimpleActionVerdict.PENTA_BUY ||
