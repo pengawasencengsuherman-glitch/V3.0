@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,13 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Backup
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +111,23 @@ fun ControlScreen(
     val exportContext = LocalContext.current
     var backupFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var confirmResetAdaptive by remember { mutableStateOf(false) }
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+
+    val saveBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val json = pendingExportJson
+        pendingExportJson = null
+        if (uri == null || json.isNullOrBlank()) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            exportContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+        }.isSuccess
+        backupFeedback = if (ok) {
+            "File backup .json berhasil disimpan ke perangkat." to true
+        } else {
+            "Gagal menulis file backup .json." to false
+        }
+    }
 
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -405,7 +423,7 @@ fun ControlScreen(
             }
         }
 
-        // 4. Weekly USD Economic Calendar (Free FairEconomy JSON)
+        // 4. Weekly USD Economic Calendar
         item {
             TerminalCard {
                 SectionHeader(
@@ -487,7 +505,7 @@ fun ControlScreen(
             }
         }
 
-        // 6. Backup / Restore JSON, Reset Adaptive & Shadow, and Export CSV (Zero Storage Permission)
+        // 6. Backup / Restore JSON, Reset Adaptive & Shadow, and Export CSV
         item {
             TerminalCard(borderColor = IceCyan.copy(alpha = 0.3f)) {
                 SectionHeader(
@@ -506,17 +524,24 @@ fun ControlScreen(
                     OutlinedButton(
                         onClick = {
                             onExportBackupJson { json ->
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/json"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.1 - Backup JSON")
-                                    putExtra(Intent.EXTRA_TEXT, json)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching {
-                                    exportContext.startActivity(Intent.createChooser(sendIntent, "Simpan / Bagikan Backup JSON"))
-                                    backupFeedback = "Backup JSON siap dibagikan atau disimpan." to true
-                                }.onFailure {
-                                    backupFeedback = "Gagal membuka menu bagikan backup." to false
+                                pendingExportJson = json
+                                val launched = runCatching {
+                                    saveBackupLauncher.launch("zuhri-xau-v41-backup.json")
+                                }.isSuccess
+                                if (!launched) {
+                                    pendingExportJson = null
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_SUBJECT, "Zuhri XAU V4.1 - Backup JSON")
+                                        putExtra(Intent.EXTRA_TEXT, json)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching {
+                                        exportContext.startActivity(Intent.createChooser(sendIntent, "Simpan / Bagikan Backup JSON"))
+                                        backupFeedback = "Backup JSON siap dibagikan." to true
+                                    }.onFailure {
+                                        backupFeedback = "Gagal membuka menu simpan backup." to false
+                                    }
                                 }
                             }
                         },
@@ -802,16 +827,22 @@ private fun BatteryOptimizationRow() {
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
-                    try {
-                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    // Open directly to this app's Info/Battery screen so user finds "Tidak Dibatasi" in 1 tap
+                    val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    val openedDetails = runCatching { context.startActivity(appDetails) }.isSuccess
+                    if (!openedDetails) {
+                        val battList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        val fallback = Intent(Settings.ACTION_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (runCatching { context.startActivity(battList) }.isFailure) {
+                            val fallback = Intent(Settings.ACTION_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(fallback) }
                         }
-                        runCatching { context.startActivity(fallback) }
                     }
                 }
                 .heightIn(min = 48.dp)
@@ -838,7 +869,7 @@ private fun BatteryOptimizationRow() {
                         text = if (isIgnoring) {
                             "WakeLock + Auto-Restart aktif 24/5 walau layar dikunci atau aplikasi digeser."
                         } else {
-                            "Ketuk untuk pilih 'Jangan Optimalkan' agar sinyal tetap jalan saat layar mati."
+                            "Ketuk untuk buka Pengaturan Baterai aplikasi ini lalu pilih 'Tidak Dibatasi'."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = InkSecondary

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -20,9 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bolt
@@ -63,11 +63,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.BasisCalibrator
 import com.example.core.ChartTimeframe
+import com.example.core.ConfluenceStatus
 import com.example.core.EngineConfig
-import com.example.core.SignalCopyFormatter
-import kotlinx.coroutines.delay
 import com.example.core.EngineSnapshot
 import com.example.core.MarketSessionClock
+import com.example.core.SignalCopyFormatter
 import com.example.core.SignalDirection
 import com.example.core.SignalStatus
 import com.example.core.SimpleActionVerdict
@@ -101,6 +101,7 @@ import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
 import com.example.ui.theme.MonoFont
 import com.example.ui.theme.VoidObsidian
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
@@ -335,7 +336,7 @@ fun LiveScreen(
             }
         }
 
-        // 2b. Dual-Engine Comparison Card (ZF-Core V3.0 vs Independent APEX-Q V1)
+        // 2b. 5-Engine Comparison Card
         item {
             DualEngineConfluenceCard(
                 snapshot = snapshot,
@@ -513,7 +514,6 @@ fun LiveScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                // Next Tier-1 USD News alert bar
                 val nextNews = snapshot.nextHighImpactNews
                 Row(
                     modifier = Modifier
@@ -571,6 +571,15 @@ private fun ActiveSignalCard(
     val accentBg = if (isBuy) EmeraldDim else CrimsonDim
     val remainingMs = (signal.expiresAtMs - nowTickMs).coerceAtLeast(0L)
 
+    val copyContext = LocalContext.current
+    var copiedActive by remember(signal.idempotencyKey) { mutableStateOf(false) }
+    LaunchedEffect(copiedActive) {
+        if (copiedActive) {
+            delay(1600L)
+            copiedActive = false
+        }
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -608,7 +617,7 @@ private fun ActiveSignalCard(
                     }
                 }
                 StatusPill(
-                    text = "TTL ${MarketSessionClock.formatCountdown(remainingMs)}",
+                    text = if (signal.status == SignalStatus.EXECUTED) "DIEKSEKUSI" else "TTL ${MarketSessionClock.formatCountdown(remainingMs)}",
                     color = ChampagneGold,
                     bgColor = GoldContainer
                 )
@@ -640,10 +649,39 @@ private fun ActiveSignalCard(
                 color = InkPrimary
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    val cm = copyContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("Zuhri XAU Signal", SignalCopyFormatter.formatSignal(signal)))
+                    copiedActive = true
+                },
+                border = BorderStroke(1.dp, (if (copiedActive) EmeraldBuy else BullionGold).copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("copy_active_signal_button")
+            ) {
+                Icon(
+                    imageVector = if (copiedActive) Icons.Rounded.CheckCircle else Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    tint = if (copiedActive) EmeraldBuy else BullionGold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (copiedActive) "Tersalin untuk MT4/MT5" else "Salin Entry / SL / TP1 / TP2 / Lot",
+                    color = if (copiedActive) EmeraldBuy else BullionGold,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = onExecuted,
+                    enabled = signal.status != SignalStatus.EXECUTED,
                     colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = VoidObsidian),
                     modifier = Modifier
                         .weight(1f)
@@ -652,7 +690,7 @@ private fun ActiveSignalCard(
                 ) {
                     Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Tandai Eksekusi", fontWeight = FontWeight.Bold)
+                    Text(if (signal.status == SignalStatus.EXECUTED) "Sudah Dieksekusi" else "Tandai Eksekusi", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onDismiss,
@@ -748,26 +786,26 @@ private fun DualEngineConfluenceCard(
         isPenta && conf.direction == SignalDirection.SELL -> CrimsonSell
         isTriple && conf.direction == SignalDirection.BUY -> EmeraldBuy
         isTriple && conf.direction == SignalDirection.SELL -> CrimsonSell
-        conf.status == com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy.copy(alpha = 0.85f)
-        conf.status == com.example.core.ConfluenceStatus.CONFLUENCE_SELL -> CrimsonSell.copy(alpha = 0.85f)
-        conf.status == com.example.core.ConfluenceStatus.CONFLICT -> AmberGate
-        conf.status == com.example.core.ConfluenceStatus.ALIGNED_BIAS_WAIT -> BullionGold.copy(alpha = 0.65f)
+        conf.status == ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy.copy(alpha = 0.85f)
+        conf.status == ConfluenceStatus.CONFLUENCE_SELL -> CrimsonSell.copy(alpha = 0.85f)
+        conf.status == ConfluenceStatus.CONFLICT -> AmberGate
+        conf.status == ConfluenceStatus.ALIGNED_BIAS_WAIT -> BullionGold.copy(alpha = 0.65f)
         else -> HairlineBorder
     }
     val badgeColor = when (conf.status) {
-        com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy
-        com.example.core.ConfluenceStatus.CONFLUENCE_SELL -> CrimsonSell
-        com.example.core.ConfluenceStatus.CONFLICT -> AmberGate
-        com.example.core.ConfluenceStatus.ALIGNED_BIAS_WAIT -> BullionGold
-        com.example.core.ConfluenceStatus.SINGLE_COMPANION -> IceCyan
+        ConfluenceStatus.CONFLUENCE_BUY -> EmeraldBuy
+        ConfluenceStatus.CONFLUENCE_SELL -> CrimsonSell
+        ConfluenceStatus.CONFLICT -> AmberGate
+        ConfluenceStatus.ALIGNED_BIAS_WAIT -> BullionGold
+        ConfluenceStatus.SINGLE_COMPANION -> IceCyan
         else -> InkSecondary
     }
     val badgeBg = when (conf.status) {
-        com.example.core.ConfluenceStatus.CONFLUENCE_BUY -> EmeraldDim
-        com.example.core.ConfluenceStatus.CONFLUENCE_SELL -> CrimsonDim
-        com.example.core.ConfluenceStatus.CONFLICT -> AmberDim
-        com.example.core.ConfluenceStatus.ALIGNED_BIAS_WAIT -> GoldContainer
-        com.example.core.ConfluenceStatus.SINGLE_COMPANION -> CyanDim
+        ConfluenceStatus.CONFLUENCE_BUY -> EmeraldDim
+        ConfluenceStatus.CONFLUENCE_SELL -> CrimsonDim
+        ConfluenceStatus.CONFLICT -> AmberDim
+        ConfluenceStatus.ALIGNED_BIAS_WAIT -> GoldContainer
+        ConfluenceStatus.SINGLE_COMPANION -> CyanDim
         else -> ElevatedGraphite
     }
     val dirText = conf.direction?.label ?: ""
