@@ -150,7 +150,7 @@ data class MomentumState(
     val prevVelocity: Double = 0.0,
     val acceleration: Double = 0.0,
     val isDecelerating: Boolean = false,
-    val directionSign: Int = 0 // 1 naik, -1 turun, 0 datar
+    val directionSign: Int = 0
 )
 
 @Immutable
@@ -245,7 +245,7 @@ data class MonteCarloResult(
     val riskOfRuin10Pct: Double,
     val profitFactor2xCost: Double,
     val passesReleaseGates: Boolean,
-    val sampleCurves: List<List<Double>> // normalized equity curves (start = 100.0)
+    val sampleCurves: List<List<Double>>
 )
 
 @Immutable
@@ -313,7 +313,7 @@ data class KeyPriceLevels(
 data class AuditLogItem(
     val id: Long = 0,
     val timestampMs: Long,
-    val level: String, // INFO, GATE, SIGNAL, COOLDOWN, ERROR
+    val level: String,
     val title: String,
     val detail: String,
     val checksum: String = ""
@@ -338,6 +338,7 @@ data class EngineSnapshot(
     val stratSignal: StratStructSignal? = null,
     val pulseSignal: PulseVolSignal? = null,
     val macroSignal: MacroEngineSignal? = null,
+    val spectraSignal: SpectraQuantSignal? = null,
     val globalSafety: GlobalSafetyCheck = GlobalSafetyCheck(true, null),
     val pullbackZone: PullbackEntryZone? = null,
     val keyLevels: KeyPriceLevels? = null,

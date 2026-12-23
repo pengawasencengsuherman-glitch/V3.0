@@ -4,16 +4,18 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.abs
 
 enum class SimpleActionVerdict(val headline: String, val badge: String) {
+    HEXA_BUY("BUY MUTLAK (6/6)", "6/6 SEPAKAT"),
+    HEXA_SELL("SELL MUTLAK (6/6)", "6/6 SEPAKAT"),
     PENTA_BUY("BUY MUTLAK (5/5)", "5/5 SEPAKAT"),
     PENTA_SELL("SELL MUTLAK (5/5)", "5/5 SEPAKAT"),
-    QUAD_BUY("BUY SEMPURNA (4/5)", "4/5 SEPAKAT"),
-    QUAD_SELL("SELL SEMPURNA (4/5)", "4/5 SEPAKAT"),
-    TRIPLE_BUY("BUY SUPER KUAT (3/5)", "3/5 SEPAKAT"),
-    TRIPLE_SELL("SELL SUPER KUAT (3/5)", "3/5 SEPAKAT"),
-    STRONG_BUY("BUY KUAT (2/5)", "2/5 SEARAH"),
-    STRONG_SELL("SELL KUAT (2/5)", "2/5 SEARAH"),
-    SINGLE_BUY("BUY (1/5 MESIN)", "MODERAT"),
-    SINGLE_SELL("SELL (1/5 MESIN)", "MODERAT"),
+    QUAD_BUY("BUY SEMPURNA (4/5+)", "4 MESIN SEPAKAT"),
+    QUAD_SELL("SELL SEMPURNA (4/5+)", "4 MESIN SEPAKAT"),
+    TRIPLE_BUY("BUY SUPER KUAT (3+)", "3 MESIN SEPAKAT"),
+    TRIPLE_SELL("SELL SUPER KUAT (3+)", "3 MESIN SEPAKAT"),
+    STRONG_BUY("BUY KUAT (2+)", "2 MESIN SEARAH"),
+    STRONG_SELL("SELL KUAT (2+)", "2 MESIN SEARAH"),
+    SINGLE_BUY("BUY (1 MESIN)", "MODERAT"),
+    SINGLE_SELL("SELL (1 MESIN)", "MODERAT"),
     AVOID_CONFLICT("HINDARI (KONFLIK)", "BERLAWANAN"),
     WAIT("TUNGGU", "BELUM AMAN")
 }
@@ -21,14 +23,14 @@ enum class SimpleActionVerdict(val headline: String, val badge: String) {
 @Immutable
 data class SimpleSignalCardState(
     val verdict: SimpleActionVerdict = SimpleActionVerdict.WAIT,
-    val oneLineReason: String = "Menunggu data live dan konfirmasi 5 mesin independen.",
+    val oneLineReason: String = "Menunggu data live dan konfirmasi 6 mesin independen.",
     val entryPrice: Double? = null,
     val stopLoss: Double? = null,
     val takeProfit: Double? = null,
     val safeLots: Double? = null,
     val netRr: Double? = null,
     val zoneText: String? = null,
-    val checklistSummary: String = "ZF:— · APX:— · STR:— · PLS:— · MAC:—"
+    val checklistSummary: String = "ZF:— · APX:— · STR:— · PLS:— · MAC:— · SPC:—"
 )
 
 /**
@@ -85,6 +87,7 @@ object BasisCalibrator {
         val strat = snapshot.stratSignal
         val pulse = snapshot.pulseSignal
         val macro = snapshot.macroSignal
+        val spectra = snapshot.spectraSignal
         val conf = snapshot.confluence
 
         val zfSummary = main?.let { "ZF:${it.direction.label}" }
@@ -101,9 +104,11 @@ object BasisCalibrator {
         val macroSummary = macro?.let {
             if (it.isActionable) "MAC:${it.direction.label}" else "MAC:${it.convictionPct}%"
         } ?: "MAC:—"
-        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary · $macroSummary"
+        val spectraSummary = spectra?.let {
+            if (it.isActionable) "SPC:${it.direction.label}" else "SPC:${it.convictionPct}%"
+        } ?: "SPC:—"
+        val checkLine = "$zfSummary · $apexSummary · $stratSummary · $pulseSummary · $macroSummary · $spectraSummary"
 
-        // Hard safety gate overrides companion alerts during news / rollover / fracture
         if (!snapshot.globalSafety.isSafeForConfluenceAlert && main == null) {
             return SimpleSignalCardState(
                 verdict = SimpleActionVerdict.WAIT,
@@ -112,27 +117,41 @@ object BasisCalibrator {
             )
         }
 
-        // Pick best available execution levels in priority order: ZF -> APEX -> STRAT -> PULSE
         val refEntry = main?.entryPrice
             ?: apex?.takeIf { it.isActionable }?.entryPrice
             ?: strat?.takeIf { it.isActionable }?.entryPrice
             ?: pulse?.takeIf { it.isActionable }?.entryPrice
+            ?: spectra?.takeIf { it.isActionable }?.entryPrice
         val refSl = main?.stopLoss
             ?: apex?.takeIf { it.isActionable }?.stopLoss
             ?: strat?.takeIf { it.isActionable }?.stopLoss
             ?: pulse?.takeIf { it.isActionable }?.stopLoss
+            ?: spectra?.takeIf { it.isActionable }?.stopLoss
         val refTp = main?.tp1Price
             ?: apex?.takeIf { it.isActionable }?.tp1Price
             ?: strat?.takeIf { it.isActionable }?.tp1Price
             ?: pulse?.takeIf { it.isActionable }?.tp1Price
+            ?: spectra?.takeIf { it.isActionable }?.tp1Price
         val refRr = main?.netRr
             ?: apex?.takeIf { it.isActionable }?.netRr
             ?: strat?.takeIf { it.isActionable }?.netRr
             ?: pulse?.takeIf { it.isActionable }?.netRr
+            ?: spectra?.takeIf { it.isActionable }?.netRr
         val refLots = main?.suggestedLots?.takeIf { it > 0.0 }
         val zoneTxt = snapshot.pullbackZone?.label
 
         return when {
+            conf.isHexaConfluence && conf.direction != null -> SimpleSignalCardState(
+                verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.HEXA_BUY else SimpleActionVerdict.HEXA_SELL,
+                oneLineReason = conf.summary,
+                entryPrice = refEntry,
+                stopLoss = refSl,
+                takeProfit = refTp,
+                safeLots = refLots,
+                netRr = refRr,
+                zoneText = zoneTxt,
+                checklistSummary = checkLine
+            )
             conf.isPentaConfluence && conf.direction != null -> SimpleSignalCardState(
                 verdict = if (conf.direction == SignalDirection.BUY) SimpleActionVerdict.PENTA_BUY else SimpleActionVerdict.PENTA_SELL,
                 oneLineReason = conf.summary,
@@ -208,7 +227,8 @@ object BasisCalibrator {
                 val leadText = when {
                     apex != null && apex.isActionable -> "APEX-Q condong ${apex.direction.label} (${apex.convictionPct}%)"
                     strat != null && strat.isActionable -> "STRAT-X condong ${strat.direction.label} (${strat.convictionPct}%)"
-                    else -> "PULSE-V condong ${pulse?.direction?.label ?: ""} (${pulse?.convictionPct ?: 0}%)"
+                    pulse != null && pulse.isActionable -> "PULSE-V condong ${pulse.direction.label} (${pulse.convictionPct}%)"
+                    else -> "SPECTRA-Z condong ${spectra?.direction?.label ?: ""} (${spectra?.convictionPct ?: 0}%)"
                 }
                 SimpleSignalCardState(
                     verdict = SimpleActionVerdict.WAIT,
