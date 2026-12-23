@@ -1,5 +1,6 @@
 package com.example.core
 
+import java.util.Locale
 import kotlin.math.abs
 
 data class AutoResolveOutcome(
@@ -16,6 +17,8 @@ data class AutoResolveOutcome(
  * Conservative rule: if both SL and TP1 are touched in the same catch-up candle, SL triggers first.
  */
 object SignalAutoResolver {
+
+    private const val M15_BAR_MS = 15L * 60_000L
 
     fun evaluateSignal(
         signal: TradingSignal,
@@ -36,9 +39,10 @@ object SignalAutoResolver {
         var activeSl = if (movedToBe) signal.entryPrice else signal.stopLoss
         val oneRPrice = if (isBuy) signal.entryPrice + slDist else signal.entryPrice - slDist
 
-        // 1. Check closed M15 candles formed after signal entry (offline catch-up, conservative SL-first)
+        // 1. Check closed M15 candles whose close occurs AFTER signal entry (prevents skipping the entry bar)
         for (bar in candlesM15AfterSignal) {
-            if (bar.timestampMs <= signal.timestampMs) continue
+            val barCloseMs = bar.timestampMs + M15_BAR_MS
+            if (barCloseMs <= signal.timestampMs) continue
             val hitSl = if (isBuy) bar.low <= activeSl else bar.high >= activeSl
             val hitTp = if (isBuy) bar.high >= signal.tp1Price else bar.low <= signal.tp1Price
             if (hitSl) {
@@ -65,7 +69,7 @@ object SignalAutoResolver {
                     signalKey = signal.idempotencyKey,
                     newStatus = SignalStatus.WIN,
                     realizedR = signal.netRr.coerceAtLeast(0.1),
-                    reason = "Otomatis WIN (+${String.format(java.util.Locale.US, "%.2f", signal.netRr)}R): TP1 tersentuh.",
+                    reason = "Otomatis WIN (+${String.format(Locale.US, "%.2f", signal.netRr)}R): TP1 tersentuh.",
                     crossedOneR = true
                 )
             }
@@ -89,7 +93,7 @@ object SignalAutoResolver {
                         signalKey = signal.idempotencyKey,
                         newStatus = SignalStatus.BREAKEVEN,
                         realizedR = 0.0,
-                        reason = String.format(java.util.Locale.US, "Otomatis BE (0.00R): harga exit %.2f kembali ke entry %.2f.", exitPrice, signal.entryPrice),
+                        reason = String.format(Locale.US, "Otomatis BE (0.00R): harga exit %.2f kembali ke entry %.2f.", exitPrice, signal.entryPrice),
                         crossedOneR = true
                     )
                 } else {
@@ -97,7 +101,7 @@ object SignalAutoResolver {
                         signalKey = signal.idempotencyKey,
                         newStatus = SignalStatus.LOSS,
                         realizedR = -1.0,
-                        reason = String.format(java.util.Locale.US, "Otomatis LOSS (-1.00R): harga exit %.2f menyentuh SL %.2f.", exitPrice, signal.stopLoss),
+                        reason = String.format(Locale.US, "Otomatis LOSS (-1.00R): harga exit %.2f menyentuh SL %.2f.", exitPrice, signal.stopLoss),
                         crossedOneR = false
                     )
                 }
@@ -107,7 +111,7 @@ object SignalAutoResolver {
                     signalKey = signal.idempotencyKey,
                     newStatus = SignalStatus.WIN,
                     realizedR = signal.netRr.coerceAtLeast(0.1),
-                    reason = String.format(java.util.Locale.US, "Otomatis WIN (+%.2fR): harga exit %.2f mencapai TP1 %.2f.", signal.netRr, exitPrice, signal.tp1Price),
+                    reason = String.format(Locale.US, "Otomatis WIN (+%.2fR): harga exit %.2f mencapai TP1 %.2f.", signal.netRr, exitPrice, signal.tp1Price),
                     crossedOneR = true
                 )
             }
@@ -120,7 +124,7 @@ object SignalAutoResolver {
         }
 
         // 3. Time-stop expiration check (prevent signals hanging ACTIVE forever in Recap)
-        val timeStopMs = signal.playbook.timeStopBars.coerceAtLeast(4) * 15L * 60_000L
+        val timeStopMs = signal.playbook.timeStopBars.coerceAtLeast(4) * M15_BAR_MS
         if (nowMs >= signal.timestampMs + timeStopMs) {
             val exitRef = if (quote != null) (if (isBuy) quote.bid else quote.ask) else candlesM15AfterSignal.lastOrNull()?.close ?: signal.entryPrice
             val rawR = (if (isBuy) exitRef - signal.entryPrice else signal.entryPrice - exitRef) / slDist
@@ -129,7 +133,7 @@ object SignalAutoResolver {
                 signalKey = signal.idempotencyKey,
                 newStatus = SignalStatus.TIME_STOP,
                 realizedR = boundedR,
-                reason = String.format(java.util.Locale.US, "Otomatis TIME-STOP (%+.2fR) setelah %d bar M15.", boundedR, signal.playbook.timeStopBars),
+                reason = String.format(Locale.US, "Otomatis TIME-STOP (%+.2fR) setelah %d bar M15.", boundedR, signal.playbook.timeStopBars),
                 crossedOneR = movedToBe
             )
         }

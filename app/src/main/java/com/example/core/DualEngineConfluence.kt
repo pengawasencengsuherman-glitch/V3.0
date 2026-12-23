@@ -71,8 +71,10 @@ object DualEngineConfluence {
             fourthEngine.direction == ApexDirection.SELL -> SignalDirection.SELL
             else -> null
         }
+        val macroOnline = fifthEngine != null &&
+            !fifthEngine.summary.startsWith("MACRO-X menunggu data", ignoreCase = true)
         val macroDir = when {
-            fifthEngine == null || !fifthEngine.isActionable -> null
+            !macroOnline || fifthEngine == null || !fifthEngine.isActionable -> null
             fifthEngine.direction == ApexDirection.BUY -> SignalDirection.BUY
             fifthEngine.direction == ApexDirection.SELL -> SignalDirection.SELL
             else -> null
@@ -105,10 +107,14 @@ object DualEngineConfluence {
             if (it.direction == ApexDirection.NEUTRAL) "NETRAL (${it.convictionPct}%)"
             else "${it.direction.label} (${it.convictionPct}%)"
         } ?: "OFFLINE"
-        val macroText = fifthEngine?.let {
-            if (it.direction == ApexDirection.NEUTRAL) "NETRAL (${it.convictionPct}%)"
-            else "${it.direction.label} (${it.convictionPct}%)"
-        } ?: "OFFLINE"
+        val macroText = if (!macroOnline) {
+            "OFFLINE"
+        } else {
+            fifthEngine!!.let {
+                if (it.direction == ApexDirection.NEUTRAL) "NETRAL (${it.convictionPct}%)"
+                else "${it.direction.label} (${it.convictionPct}%)"
+            }
+        }
 
         data class EngineVote(val name: String, val dir: SignalDirection, val key: String, val detail: String, val weight: Double)
         val activeVotes = buildList {
@@ -116,22 +122,24 @@ object DualEngineConfluence {
             if (companion != null && apexDir != null) add(EngineVote("APEX-Q", apexDir, companion.idempotencyKey, "${companion.convictionPct}%", wApex))
             if (thirdEngine != null && stratDir != null) add(EngineVote("STRAT-X", stratDir, thirdEngine.idempotencyKey, "${thirdEngine.convictionPct}%", wStrat))
             if (fourthEngine != null && pulseDir != null) add(EngineVote("PULSE-V", pulseDir, fourthEngine.idempotencyKey, "${fourthEngine.convictionPct}%", wPulse))
-            if (fifthEngine != null && macroDir != null) add(EngineVote("MACRO-X", macroDir, fifthEngine.idempotencyKey, "${fifthEngine.convictionPct}%", wMacro))
+            if (macroOnline && fifthEngine != null && macroDir != null) add(EngineVote("MACRO-X", macroDir, fifthEngine.idempotencyKey, "${fifthEngine.convictionPct}%", wMacro))
         }
 
-        val totalPresent = when {
-            fifthEngine != null -> 5
-            fourthEngine != null -> 4
-            thirdEngine != null -> 3
-            else -> 2
-        }
+        val totalPresent = listOf(
+            true, // ZF-Core
+            true, // APEX-Q
+            thirdEngine != null,
+            fourthEngine != null,
+            macroOnline
+        ).count { it }
+
         val activeWeightSum = activeVotes.sumOf { it.weight }
         val availWeightSum = listOf(
             wZf,
             wApex,
             if (thirdEngine != null) wStrat else 0.0,
             if (fourthEngine != null) wPulse else 0.0,
-            if (fifthEngine != null) wMacro else 0.0
+            if (macroOnline) wMacro else 0.0
         ).sum().coerceAtLeast(0.01)
 
         val buyVotes = activeVotes.count { it.dir == SignalDirection.BUY }

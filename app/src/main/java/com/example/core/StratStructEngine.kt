@@ -1,6 +1,7 @@
 package com.example.core
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -41,13 +42,6 @@ data class StratStructSignal(
  * STRAT-X V1 — Third Strictly Independent Companion Engine (Market Structure & Oscillator).
  * Zero overlap with ZF-Core V3.0 (no VWAP z_drift, no S_raw, no ADX/ER, no RSI, no Playbooks)
  * AND zero overlap with APEX-Q V1 (no Supertrend, no HMA, no LinReg, no Donchian, no CLV).
- *
- * 5 Orthogonal Pillars reading ONLY raw Spot-calibrated OHLC candles:
- * 1. Fractal Swing Structure (BOS / HH-HL vs LH-LL on M15, left=2/right=2)
- * 2. Ichimoku Tenkan(9) / Kijun(26) Cross & Mid-Cloud Position (M15)
- * 3. MACD (12, 26, 9) Histogram Direction & Impulse
- * 4. Stochastic Oscillator %K(14,3) / %D(3) Momentum Zone
- * 5. H1 Swing Midpoint Structure & Range Expansion Bias
  */
 object StratStructEngine {
 
@@ -154,7 +148,6 @@ object StratStructEngine {
     private fun computeSwingStructure(candles: List<Candle>, price: Double): Triple<Int, String, String> {
         val highs = mutableListOf<Double>()
         val lows = mutableListOf<Double>()
-        // Scan confirmed fractal pivots (left=2, right=2) across recent 36 bars
         val start = max(2, candles.size - 38)
         for (i in start until candles.size - 2) {
             val c = candles[i]
@@ -177,18 +170,34 @@ object StratStructEngine {
         val prevH = highs[highs.size - 2]
         val lastL = lows.last()
         val prevL = lows[lows.size - 2]
-        val bosBull = price > lastH || (lastH > prevH && lastL > prevL)
-        val bosBear = price < lastL || (lastH < prevH && lastL < prevL)
+
+        // Live Break of Structure (BOS) takes priority over prior HH-HL / LH-LL history
+        val liveBreakBull = price > lastH
+        val liveBreakBear = price < lastL
+        val structBull = lastH > prevH && lastL > prevL
+        val structBear = lastH < prevH && lastL < prevL
 
         return when {
-            bosBull && !bosBear -> {
-                val st = if (price > lastH) "BOS Atas" else "HH-HL"
-                Triple(1, "$st (H:${"%.1f".format(lastH)})", st)
-            }
-            bosBear && !bosBull -> {
-                val st = if (price < lastL) "BOS Bawah" else "LH-LL"
-                Triple(-1, "$st (L:${"%.1f".format(lastL)})", st)
-            }
+            liveBreakBull && !liveBreakBear -> Triple(
+                1,
+                String.format(Locale.US, "BOS Atas (H:%.1f)", lastH),
+                "BOS Atas"
+            )
+            liveBreakBear && !liveBreakBull -> Triple(
+                -1,
+                String.format(Locale.US, "BOS Bawah (L:%.1f)", lastL),
+                "BOS Bawah"
+            )
+            structBull && !structBear -> Triple(
+                1,
+                String.format(Locale.US, "HH-HL (H:%.1f)", lastH),
+                "HH-HL"
+            )
+            structBear && !structBull -> Triple(
+                -1,
+                String.format(Locale.US, "LH-LL (L:%.1f)", lastL),
+                "LH-LL"
+            )
             else -> Triple(0, "Konsolidasi", "Sideways")
         }
     }
@@ -240,7 +249,7 @@ object StratStructEngine {
             else -> 0
         }
         val arrow = if (histNow >= histPrev) "↑" else "↓"
-        return Triple(vote, "Hist ${"%+.2f".format(histNow)} $arrow", histNow)
+        return Triple(vote, String.format(Locale.US, "Hist %+.2f %s", histNow, arrow), histNow)
     }
 
     private data class StochResult(val vote: Int, val readout: String, val k: Double, val d: Double)
@@ -271,7 +280,7 @@ object StratStructEngine {
             kNow <= 45.0 && kNow < dNow -> -1
             else -> 0
         }
-        return StochResult(vote, "K:${"%.0f".format(kNow)} D:${"%.0f".format(dNow)}", kNow, dNow)
+        return StochResult(vote, String.format(Locale.US, "K:%.0f D:%.0f", kNow, dNow), kNow, dNow)
     }
 
     private fun computeH1Structure(candlesH1: List<Candle>, price: Double): Triple<Int, String, String> {
