@@ -19,6 +19,7 @@ import com.example.core.EngineSnapshot
 import com.example.core.SignalDirection
 import com.example.core.TradingSignal
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 class SignalNotifier(private val context: Context) {
 
@@ -27,7 +28,9 @@ class SignalNotifier(private val context: Context) {
         const val CHANNEL_SIGNAL = "zuhri_signal_alerts"
         const val CHANNEL_CONFLUENCE = "zuhri_dual_confluence"
         const val NOTIFICATION_ID_STATUS = 3001
-        private var signalNotifCounter = 3100
+        private val signalNotifCounter = AtomicInteger(0)
+
+        private fun nextNotifId(): Int = 3100 + (signalNotifCounter.getAndIncrement() % 25)
     }
 
     private val manager: NotificationManager =
@@ -139,7 +142,7 @@ class SignalNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(launchPendingIntent())
             .build()
-        manager.notify(++signalNotifCounter, notif)
+        manager.notify(nextNotifId(), notif)
     }
 
     fun notifyDualConfluence(
@@ -187,7 +190,7 @@ class SignalNotifier(private val context: Context) {
             tp1
         )
         val extra = if (mainSignal != null && mainSignal.suggestedLots > 0.0) {
-            "\nLot Aman: ${"%.2f".format(mainSignal.suggestedLots)} | Net RR ZF: ${"%.2f".format(mainSignal.netRr)}R"
+            "\nLot Aman: ${String.format(Locale.US, "%.2f", mainSignal.suggestedLots)} | Net RR ZF: ${String.format(Locale.US, "%.2f", mainSignal.netRr)}R"
         } else {
             "\nKonfluensi aman lolos gate berita & spread — wajib patuhi SL."
         }
@@ -203,7 +206,7 @@ class SignalNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(launchPendingIntent())
             .build()
-        manager.notify(++signalNotifCounter, notif)
+        manager.notify(nextNotifId(), notif)
     }
 
     fun notifyCircuitBreaker(title: String, detail: String) {
@@ -216,7 +219,7 @@ class SignalNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(launchPendingIntent())
             .build()
-        manager.notify(++signalNotifCounter, notif)
+        manager.notify(nextNotifId(), notif)
     }
 
     fun speakConfluence(
@@ -247,7 +250,7 @@ class SignalNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(launchPendingIntent())
             .build()
-        manager.notify(++signalNotifCounter, notif)
+        manager.notify(nextNotifId(), notif)
     }
 
     fun speakTradeMilestone(idText: String, enText: String) {

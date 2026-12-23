@@ -3,6 +3,7 @@ package com.example.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.ZuhriApp
 import com.example.data.local.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,14 +28,16 @@ class BootRestartReceiver : BroadcastReceiver() {
         ) return
 
         val pendingResult = goAsync()
+        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val enabled = SettingsStore(context.applicationContext).configFlow.first().serviceEnabled
+                val store = (appContext as? ZuhriApp)?.settingsStore ?: SettingsStore(appContext)
+                val enabled = store.configFlow.first().serviceEnabled
                 if (enabled) {
-                    ZuhriSignalService.start(context.applicationContext)
+                    ZuhriSignalService.start(appContext)
                 }
             } catch (_: Exception) {
-                // Ignore safely on restricted OEM background start states
+                // Ignore safely on restricted OEM / Android 15+ background FGS states
             } finally {
                 pendingResult.finish()
             }

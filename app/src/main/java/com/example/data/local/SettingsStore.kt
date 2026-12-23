@@ -14,6 +14,10 @@ import com.example.core.EngineConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "zuhri_engine_prefs_v3")
 
@@ -45,6 +49,8 @@ class SettingsStore(private val context: Context) {
         val COOLDOWN_UNTIL = longPreferencesKey("cooldown_until_ms")
         val CONSEC_LOSSES = intPreferencesKey("consec_losses")
         val LAST_DAY_KEY = stringPreferencesKey("last_day_key")
+        val LAST_WEEK_KEY = stringPreferencesKey("last_week_key")
+        val LAST_MONTH_KEY = stringPreferencesKey("last_month_key")
         val SHADOW_WINS = intPreferencesKey("shadow_wins")
         val SHADOW_LOSSES = intPreferencesKey("shadow_losses")
         val SHADOW_NET_R = doublePreferencesKey("shadow_net_r")
@@ -161,14 +167,41 @@ class SettingsStore(private val context: Context) {
 
     suspend fun checkAndRollDailyKey(newDayKey: String) {
         context.dataStore.edit { p ->
-            val last = p[Keys.LAST_DAY_KEY]
-            if (last != newDayKey) {
-                val eq = p[Keys.EQUITY] ?: 1000.0
+            val eq = p[Keys.EQUITY] ?: 1000.0
+            if (p[Keys.LAST_DAY_KEY] != newDayKey) {
                 p[Keys.LAST_DAY_KEY] = newDayKey
                 p[Keys.DAILY_START_EQ] = eq
                 p[Keys.DAILY_REALIZED] = 0.0
             }
+
+            val monthKey = newDayKey.take(7)
+            if (monthKey.length == 7 && p[Keys.LAST_MONTH_KEY] != monthKey) {
+                p[Keys.LAST_MONTH_KEY] = monthKey
+                p[Keys.MONTHLY_START_EQ] = eq
+                p[Keys.MONTHLY_REALIZED] = 0.0
+            }
+
+            val weekKey = computeWeekKey(newDayKey)
+            if (weekKey != null && p[Keys.LAST_WEEK_KEY] != weekKey) {
+                p[Keys.LAST_WEEK_KEY] = weekKey
+                p[Keys.WEEKLY_START_EQ] = eq
+                p[Keys.WEEKLY_REALIZED] = 0.0
+            }
         }
+    }
+
+    private fun computeWeekKey(dayKey: String): String? {
+        return runCatching {
+            val tz = TimeZone.getTimeZone("America/New_York")
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+            val date = fmt.parse(dayKey) ?: return@runCatching null
+            val cal = Calendar.getInstance(tz).apply {
+                firstDayOfWeek = Calendar.MONDAY
+                minimalDaysInFirstWeek = 4
+                time = date
+            }
+            "${cal.get(Calendar.YEAR)}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
+        }.getOrNull()
     }
 
     suspend fun loadShadowStats(): Triple<Int, Int, Double> {

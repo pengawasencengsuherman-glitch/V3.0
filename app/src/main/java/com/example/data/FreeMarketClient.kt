@@ -111,11 +111,11 @@ class FreeMarketClient {
         )
     }
 
-    private fun executeGet(url: String): Triple<String, Long, Long?> {
+    private fun executeGet(url: String, measureClockDrift: Boolean = false): Triple<String, Long, Long?> {
         val start = System.currentTimeMillis()
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 14; ZuhriXauV3/3.7)")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; ZuhriXauV3/4.1)")
             .header("Accept", "application/json")
             .build()
         client.newCall(request).execute().use { response ->
@@ -123,8 +123,9 @@ class FreeMarketClient {
             val latency = end - start
             val serverDateHeader = response.header("Date")
             val serverEpoch = serverDateHeader?.let { parseHttpDate(it) }
-            if (serverEpoch != null) {
-                // HTTP Date headers truncate to whole seconds (0..999ms). Center around +500ms and smooth with 5-sample median.
+            val cacheAgeSec = response.header("Age")?.toLongOrNull() ?: 0L
+            // Only calibrate clock drift against uncached, fast live quote responses
+            if (measureClockDrift && serverEpoch != null && cacheAgeSec == 0L && latency < 1500L) {
                 val estimatedServerMidSec = serverEpoch + 500L + (latency / 2L)
                 val rawDrift = (end - estimatedServerMidSec).coerceIn(-5000L, 5000L)
                 synchronized(clockDriftSamples) {
@@ -166,7 +167,8 @@ class FreeMarketClient {
         if (shouldTry("SQ_BBO", now)) {
             try {
                 val (body, latency, _) = executeGet(
-                    "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD"
+                    "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
+                    measureClockDrift = true
                 )
                 val parsed = parseSwissquoteBbo(body, latency)
                 if (parsed != null) {
@@ -183,7 +185,10 @@ class FreeMarketClient {
         // Tier 2: Gold-API Spot
         if (shouldTry("GOLD_API", now)) {
             try {
-                val (body, latency, _) = executeGet("https://api.gold-api.com/price/XAU")
+                val (body, latency, _) = executeGet(
+                    "https://api.gold-api.com/price/XAU",
+                    measureClockDrift = true
+                )
                 val parsed = parseGoldApi(body, latency, preferredFallbackSpread)
                 if (parsed != null) {
                     markSuccess("GOLD_API", latency, isActive = true)
@@ -200,7 +205,8 @@ class FreeMarketClient {
         if (shouldTry("PAXG_BBO", now)) {
             try {
                 val (body, latency, _) = executeGet(
-                    "https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT"
+                    "https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT",
+                    measureClockDrift = true
                 )
                 val parsed = parseBinanceBookTicker(body, latency)
                 if (parsed != null) {
@@ -325,7 +331,7 @@ class FreeMarketClient {
                 }
             }
 
-            // Failover: Binance PAXGUSDT klines (keep PAXG spot BBO active flag untouched)
+            // Failover: Binance PAXGUSDT klines
             try {
                 val url = "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${timeframe.binanceInterval}&limit=160"
                 val (body, _, _) = executeGet(url)
@@ -339,7 +345,7 @@ class FreeMarketClient {
             null
         }
 
-    /** Fetches 60 days of 15m GC=F candles to bootstrap Active Memory S_raw history cleanly. */
+    /** Fetches 60 days of 15m GC=F candles to bootstrap Active Memory S_raw history & backtests cleanly. */
     suspend fun fetchWarmupHistory(): List<Candle> = withContext(Dispatchers.IO) {
         val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
         for (host in hosts) {
@@ -397,7 +403,10 @@ class FreeMarketClient {
                     failureCountMap[backoffKey] = fails
                     val backoffSec = (2L shl minOf(fails, 5)).coerceAtMost(60L)
                     backoffUntilMap[backoffKey] = System.currentTimeMillis() + backoffSec * 1000L
-                    markFailure("YAHOO_MACRO", "$symbol: ${e.message ?: "Macro error"}")
+                    val lastMacroOk = healthMap["YAHOO_MACRO"]?.lastSuccessMs ?: 0L
+                    if (System.currentTimeMillis() - lastMacroOk > 10L * 60_000L) {
+                        markFailure("YAHOO_MACRO", "$symbol: ${e.message ?: "Macro error"}")
+                    }
                 }
             }
         }

@@ -20,14 +20,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
 /**
  * Play-Policy compliant dataSync Foreground Service keeping all 5 orthogonal engines live 24/5,
- * including when the phone screen is locked/off (auto-renewing PARTIAL_WAKE_LOCK + START_STICKY + swipe-away restart).
+ * safely handling Android 14/15/16+ background start limits without ANR or UI loop freeze.
  */
 class ZuhriSignalService : Service() {
 
@@ -37,22 +35,31 @@ class ZuhriSignalService : Service() {
         private const val WAKELOCK_TAG = "ZuhriXau:SignalWatch245"
         private const val RESTART_REQUEST_CODE = 4205
 
+        @Volatile
+        private var isManuallyStopped: Boolean = false
+
         fun start(context: Context) {
+            isManuallyStopped = false
             val intent = Intent(context, ZuhriSignalService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Gracefully avoid crash if OS restricts background FGS start (Android 12/15+)
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ZuhriSignalService::class.java).apply {
-                action = ACTION_STOP
+            isManuallyStopped = true
+            try {
+                context.stopService(Intent(context, ZuhriSignalService::class.java))
+            } catch (_: Exception) {
             }
-            context.startService(intent)
         }
     }
 
@@ -60,7 +67,6 @@ class ZuhriSignalService : Service() {
     private var wakeRenewJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var userStopped = false
 
     private fun registerNetworkCallback() {
         if (networkCallback != null) return
@@ -71,7 +77,7 @@ class ZuhriSignalService : Service() {
                 .build()
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    if (!userStopped) {
+                    if (!isManuallyStopped) {
                         (application as ZuhriApp).repository.onNetworkReconnected()
                     }
                 }
@@ -101,7 +107,6 @@ class ZuhriSignalService : Service() {
                     setReferenceCounted(false)
                 }
             }
-            // Refresh with a 6-hour cap; renewed every 4 hours by wakeRenewJob so overnight Doze never kills alerts
             wakeLock?.acquire(6L * 60L * 60L * 1000L)
         } catch (_: Exception) {
             // Never crash on strict OEM power managers
@@ -111,9 +116,9 @@ class ZuhriSignalService : Service() {
     private fun startWakeLockRenewalLoop() {
         wakeRenewJob?.cancel()
         wakeRenewJob = serviceScope.launch {
-            while (isActive && !userStopped) {
+            while (isActive && !isManuallyStopped) {
                 delay(4L * 60L * 60L * 1000L)
-                if (!userStopped) {
+                if (!isManuallyStopped) {
                     acquireWakeLock()
                 }
             }
@@ -129,7 +134,7 @@ class ZuhriSignalService : Service() {
         }
     }
 
-    private fun scheduleWatchdogRestart() {
+    private fun scheduleWatchdogRestart(delayMs: Long = 5_000L) {
         try {
             val restartIntent = Intent(applicationContext, BootRestartReceiver::class.java).apply {
                 action = BootRestartReceiver.ACTION_WATCHDOG_RESTART
@@ -143,7 +148,7 @@ class ZuhriSignalService : Service() {
             val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             am.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + 3_000L,
+                SystemClock.elapsedRealtime() + delayMs,
                 pending
             )
         } catch (_: Exception) {
@@ -153,16 +158,15 @@ class ZuhriSignalService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as ZuhriApp
         if (intent?.action == ACTION_STOP) {
-            userStopped = true
+            isManuallyStopped = true
             unregisterNetworkCallback()
             releaseWakeLock()
-            app.repository.stopEngineLoop()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        userStopped = false
+        isManuallyStopped = false
         val notif = app.notifier.buildStatusNotification(app.repository.snapshot.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -183,23 +187,24 @@ class ZuhriSignalService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        val shouldRestart = !userStopped && runCatching {
-            val app = application as ZuhriApp
-            runBlocking { app.settingsStore.configFlow.first().serviceEnabled }
-        }.getOrDefault(false)
-        if (shouldRestart) {
-            scheduleWatchdogRestart()
+        // Non-blocking check (never use runBlocking on Main Thread to prevent ANR)
+        if (!isManuallyStopped) {
+            scheduleWatchdogRestart(delayMs = 5_000L)
         }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ enforces a 6-hour/24h dataSync quota; stop cleanly and warn without crashing
         releaseWakeLock()
-        val app = application as ZuhriApp
-        app.repository.stopEngineLoop()
+        unregisterNetworkCallback()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
-        if (!userStopped) {
-            scheduleWatchdogRestart()
+        if (!isManuallyStopped) {
+            val app = application as? ZuhriApp
+            app?.notifier?.notifyTradeMilestone(
+                "Batas 6 Jam Latar Belakang Android",
+                "Sistem Android menjeda service 24/5. Ketuk notifikasi ini untuk melanjutkan pemantauan penuh."
+            )
         }
     }
 
