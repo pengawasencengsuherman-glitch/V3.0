@@ -92,19 +92,19 @@ object DualEngineConfluence {
         }
 
         // Mixture-of-Experts weights adapted by market regime AND online adaptive performance feedback
-        val (baseZf, baseApex, baseStrat, basePulse, baseMacro, baseSpectra) = when (regime) {
-            MarketRegime.TRENDING -> listOf(0.20, 0.20, 0.17, 0.13, 0.13, 0.17)
-            MarketRegime.RANGING -> listOf(0.27, 0.12, 0.15, 0.13, 0.16, 0.17)
-            MarketRegime.EARLY_EXPANSION -> listOf(0.19, 0.19, 0.15, 0.20, 0.11, 0.16)
-            MarketRegime.CHOPPY -> listOf(0.26, 0.12, 0.14, 0.12, 0.22, 0.14)
-            MarketRegime.TRANSITION -> listOf(0.20, 0.17, 0.17, 0.15, 0.15, 0.16)
+        val baseWeights = when (regime) {
+            MarketRegime.TRENDING -> doubleArrayOf(0.20, 0.20, 0.17, 0.13, 0.13, 0.17)
+            MarketRegime.RANGING -> doubleArrayOf(0.27, 0.12, 0.15, 0.13, 0.16, 0.17)
+            MarketRegime.EARLY_EXPANSION -> doubleArrayOf(0.19, 0.19, 0.15, 0.20, 0.11, 0.16)
+            MarketRegime.CHOPPY -> doubleArrayOf(0.26, 0.12, 0.14, 0.12, 0.22, 0.14)
+            MarketRegime.TRANSITION -> doubleArrayOf(0.20, 0.17, 0.17, 0.15, 0.15, 0.16)
         }
-        val wZf = baseZf * (adaptiveMultipliers["ZF"] ?: 1.0).coerceIn(0.55, 1.45)
-        val wApex = baseApex * (adaptiveMultipliers["APEX"] ?: 1.0).coerceIn(0.55, 1.45)
-        val wStrat = baseStrat * (adaptiveMultipliers["STRAT"] ?: 1.0).coerceIn(0.55, 1.45)
-        val wPulse = basePulse * (adaptiveMultipliers["PULSE"] ?: 1.0).coerceIn(0.55, 1.45)
-        val wMacro = baseMacro * (adaptiveMultipliers["MACRO"] ?: 1.0).coerceIn(0.55, 1.45)
-        val wSpectra = baseSpectra * (adaptiveMultipliers["SPECTRA"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wZf = baseWeights[0] * (adaptiveMultipliers["ZF"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wApex = baseWeights[1] * (adaptiveMultipliers["APEX"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wStrat = baseWeights[2] * (adaptiveMultipliers["STRAT"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wPulse = baseWeights[3] * (adaptiveMultipliers["PULSE"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wMacro = baseWeights[4] * (adaptiveMultipliers["MACRO"] ?: 1.0).coerceIn(0.55, 1.45)
+        val wSpectra = baseWeights[5] * (adaptiveMultipliers["SPECTRA"] ?: 1.0).coerceIn(0.55, 1.45)
 
         val mainText = mainSignal?.let { "${it.direction.label} (${it.playbook.code})" } ?: "HTF $mainHtfBias"
         val apexText = companion?.let {

@@ -1137,6 +1137,8 @@ private fun SimpleVerdictCard(
     var showGuide by rememberSaveable { mutableStateOf(false) }
 
     val (accent, accentBg, icon) = when (state.verdict) {
+        SimpleActionVerdict.HEXA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
+        SimpleActionVerdict.HEXA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
         SimpleActionVerdict.PENTA_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
         SimpleActionVerdict.PENTA_SELL -> Triple(CrimsonSell, CrimsonDim, Icons.Rounded.TrendingDown)
         SimpleActionVerdict.QUAD_BUY -> Triple(EmeraldBuy, EmeraldDim, Icons.Rounded.TrendingUp)
@@ -1152,6 +1154,10 @@ private fun SimpleVerdictCard(
     }
 
     val isPenta = state.verdict == SimpleActionVerdict.PENTA_BUY ||
+        state.verdict == SimpleActionVerdict.PENTA_SELL
+    val isPenta = state.verdict == SimpleActionVerdict.HEXA_BUY ||
+        state.verdict == SimpleActionVerdict.HEXA_SELL ||
+        state.verdict == SimpleActionVerdict.PENTA_BUY ||
         state.verdict == SimpleActionVerdict.PENTA_SELL
     val isStrong = isPenta ||
         state.verdict == SimpleActionVerdict.QUAD_BUY ||
