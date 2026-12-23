@@ -26,6 +26,7 @@ import com.example.core.SignalAutoResolver
 import com.example.core.SignalDirection
 import com.example.core.SignalStatus
 import com.example.core.SmtDivergenceState
+import com.example.core.SpectraQuantEngine
 import com.example.core.StratStructEngine
 import com.example.core.StressTier
 import com.example.core.SystemState
@@ -63,7 +64,7 @@ import kotlin.math.max
 
 /**
  * Single-source-of-truth 24/5 repository coordinating free live data feeds,
- * bad-tick filtering, ZF-Core V3.0 math evaluation, Room Archival Vault, and alerts.
+ * bad-tick filtering, all 6 orthogonal engines, Room Archival Vault, and alerts.
  */
 class ZuhriRepository(
     private val marketClient: FreeMarketClient,
@@ -110,7 +111,6 @@ class ZuhriRepository(
     @Volatile
     private var currentConfig: EngineConfig = EngineConfig()
 
-    // Cached 60-day M15 GC=F history for deep walk-forward backtests
     @Volatile
     var warmupM15Cache: List<Candle> = emptyList()
         private set
@@ -174,7 +174,6 @@ class ZuhriRepository(
         if (engineJob?.isActive == true && slowSyncJob?.isActive == true) return
         stopEngineLoop()
 
-        // Fast decoupled live quote loop (never blocked by slow Yahoo/Calendar timeouts)
         engineJob = scope.launch {
             initJob.join()
             logAudit("INFO", "Engine 24/5 Aktif", "Loop harga live terpisah dari sync OHLCV/Makro (anti-lag).")
@@ -201,7 +200,6 @@ class ZuhriRepository(
             }
         }
 
-        // Independent background slow-sync loop for parallel OHLCV, Macro, and Calendar
         slowSyncJob = scope.launch {
             initJob.join()
             delay(4_000L)
@@ -285,10 +283,6 @@ class ZuhriRepository(
         }
     }
 
-    /**
-     * Fetches 60-day M15 GC=F history for deep backtests (warmupM15Cache) AND
-     * bootstraps Room Archival Vault whenever sRawHistory < MIN_WARMUP_SESSIONS.
-     */
     private suspend fun bootstrapWarmupVault() {
         if (!isBootstrapping.compareAndSet(false, true)) return
         lastWarmupFetchAttemptMs = System.currentTimeMillis()
@@ -471,11 +465,13 @@ class ZuhriRepository(
             val alignedM15 = calM15.candles
             val alignedH1 = calH1.candles
 
-            // Evaluate structural triggers & volume ratio ONLY on closed M15 AND closed H1 bars (zero repainting)
+            // Evaluate structural triggers & volume ratio ONLY on closed bars (zero repainting)
             val closedM15 = BasisCalibrator.closedBarsOnly(alignedM15, 15L * 60_000L, nowMs)
             val evalM15 = if (closedM15.size >= 25) closedM15 else alignedM15
             val closedH1 = BasisCalibrator.closedBarsOnly(alignedH1, 60L * 60_000L, nowMs)
             val evalH1 = if (closedH1.size >= 15) closedH1 else alignedH1
+            val closedM5 = BasisCalibrator.closedBarsOnly(alignedM5, 5L * 60_000L, nowMs)
+            val evalM5 = if (closedM5.size >= 24) closedM5 else alignedM5
 
             val atrM5 = if (alignedM5.size >= 15) Indicators.wilderAtr(alignedM5, 14) else max(Indicators.wilderAtr(evalM15, 14) * 0.55, 1.5)
             val atrM15 = if (evalM15.size >= 15) Indicators.wilderAtr(evalM15, 14) else 3.0
@@ -512,7 +508,6 @@ class ZuhriRepository(
             val rawLastVol = evalM15.lastOrNull()?.volume ?: 0.0
             val currentVol = if (rawLastVol > 0.0) rawLastVol else medVol
 
-            // Instant in-memory warmup seed using SINGLE-SOURCE-OF-TRUTH sRaw + rolling per-bar ATR(14)
             if (sRawHistory.size < ZfCoreEngine.MIN_WARMUP_SESSIONS && evalM15.size >= 60) {
                 val seedSamples = ArrayList<Double>()
                 val seedStart = max(20, evalM15.size - 160)
@@ -743,8 +738,9 @@ class ZuhriRepository(
                 }
             }
 
-            // Pass effectiveQuote (broker spread adjusted) and closed evalH1 to ALL 4 companion engines
             val quoteForEngines = effectiveQuote ?: quote
+            val computedKeyLevels = Indicators.computeKeyPriceLevels(calM15.candles)
+
             val apexSignal = ApexQuantEngine.evaluate(
                 nowMs = nowMs,
                 quote = quoteForEngines,
@@ -770,6 +766,14 @@ class ZuhriRepository(
                 atrM5 = atrM5,
                 session = session
             )
+            val spectraSignal = SpectraQuantEngine.evaluate(
+                nowMs = nowMs,
+                quote = quoteForEngines,
+                candlesM15 = evalM15,
+                candlesH1 = evalH1,
+                candlesM5 = evalM5,
+                keyLevels = computedKeyLevels
+            )
 
             val globalSafety = MarketGuards.evaluateGlobalAlertSafety(
                 session = session,
@@ -789,7 +793,8 @@ class ZuhriRepository(
                 fourthEngine = pulseSignal,
                 fifthEngine = macroSignal,
                 regime = activeRegime,
-                adaptiveMultipliers = adaptiveMultipliers
+                adaptiveMultipliers = adaptiveMultipliers,
+                sixthEngine = spectraSignal
             )
 
             val refDir = confluence.direction ?: activeSig?.direction
@@ -797,14 +802,17 @@ class ZuhriRepository(
                 ?: apexSignal?.takeIf { it.isActionable }?.entryPrice
                 ?: stratSignal?.takeIf { it.isActionable }?.entryPrice
                 ?: pulseSignal?.takeIf { it.isActionable }?.entryPrice
+                ?: spectraSignal?.takeIf { it.isActionable }?.entryPrice
             val refSl = activeSig?.stopLoss
                 ?: apexSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: stratSignal?.takeIf { it.isActionable }?.stopLoss
                 ?: pulseSignal?.takeIf { it.isActionable }?.stopLoss
+                ?: spectraSignal?.takeIf { it.isActionable }?.stopLoss
             val refTp1 = activeSig?.tp1Price
                 ?: apexSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: stratSignal?.takeIf { it.isActionable }?.tp1Price
                 ?: pulseSignal?.takeIf { it.isActionable }?.tp1Price
+                ?: spectraSignal?.takeIf { it.isActionable }?.tp1Price
 
             val pullbackZone = if (refDir != null && refEntry != null && refSl != null) {
                 MarketGuards.buildPullbackZone(refDir, refEntry, refSl, atrM15)
@@ -833,7 +841,8 @@ class ZuhriRepository(
                 logAudit(
                     "CONFLUENCE",
                     when {
-                        confluence.isPentaConfluence -> "MUTLAK 5/5 · ${confluence.direction?.label}"
+                        confluence.isHexaConfluence -> "MUTLAK 6/6 · ${confluence.direction?.label}"
+                        confluence.isPentaConfluence -> "MUTLAK 5/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isQuadConfluence -> "SEMPURNA 4/${confluence.totalEngines} · ${confluence.direction?.label}"
                         confluence.isTripleConfluence -> "SUPER KUAT 3/${confluence.totalEngines} · ${confluence.direction?.label}"
                         else -> "SEARAH ${confluence.agreementCount}/${confluence.totalEngines} · ${confluence.direction?.label}"
@@ -841,7 +850,9 @@ class ZuhriRepository(
                     confluence.summary
                 )
                 if (config.notifyOnConfluence) {
-                    notifier.notifyDualConfluence(activeSig, apexSignal, stratSignal, pulseSignal, macroSignal, confluence)
+                    notifier.notifyDualConfluence(
+                        activeSig, apexSignal, stratSignal, pulseSignal, macroSignal, confluence, spectraSignal
+                    )
                 }
                 if (config.voiceAlertOnConfluence && !isQuietNow) {
                     notifier.speakConfluence(activeSig, confluence)
@@ -854,6 +865,7 @@ class ZuhriRepository(
                         if (stratSignal?.isActionable == true && stratSignal.direction.name == refDir.name) add("STRAT")
                         if (pulseSignal?.isActionable == true && pulseSignal.direction.name == refDir.name) add("PULSE")
                         if (macroSignal?.isActionable == true && macroSignal.direction.name == refDir.name) add("MACRO")
+                        if (spectraSignal?.isActionable == true && spectraSignal.direction.name == refDir.name) add("SPECTRA")
                     }
                     activeShadow = ShadowPosition(pairKey, refDir, realisticEntry, refSl, refTp1, engines = participants)
                 }
@@ -934,9 +946,10 @@ class ZuhriRepository(
                 stratSignal = stratSignal,
                 pulseSignal = pulseSignal,
                 macroSignal = macroSignal,
+                spectraSignal = spectraSignal,
                 globalSafety = globalSafety,
                 pullbackZone = pullbackZone,
-                keyLevels = Indicators.computeKeyPriceLevels(calM15.candles),
+                keyLevels = computedKeyLevels,
                 shadowSummary = shadowSummary,
                 adaptiveWeightsSummary = adaptiveWeightsSummary,
                 confluence = confluence,
@@ -1026,7 +1039,6 @@ class ZuhriRepository(
                         }
                     } else {
                         if (beProtectedKeys.remove(sig.idempotencyKey)) beChanged = true
-                        // Only mutate real account equity & loss streaks if user marked the signal EXECUTED
                         val wasExecutedByUser = sig.status == SignalStatus.EXECUTED
                         applySignalOutcomeLocked(sig, res.newStatus, res.realizedR, updateAccountPnl = wasExecutedByUser)
                         logAudit("SIGNAL", "Evaluasi Otomatis · ${res.newStatus.label}", res.reason)
@@ -1147,7 +1159,7 @@ class ZuhriRepository(
                 )
             }
         }
-        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 5 mesin dikembalikan ke 1.00× netral.")
+        logAudit("INFO", "Reset Bobot Adaptif & Shadow", "Statistik Shadow Live dan bobot 6 mesin dikembalikan ke 1.00× netral.")
     }
 
     suspend fun exportBackupJson(): String {

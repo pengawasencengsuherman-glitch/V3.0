@@ -146,7 +146,6 @@ fun EngineScreen(snapshot: EngineSnapshot) {
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 3x2 Visual Matrix
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     RegimeMatrixCell(
                         title = "CHOPPY",
@@ -223,7 +222,7 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
-        // 3b. Independent Companion Engine (APEX-Q V1 — 5 Orthogonal Pillars)
+        // 3b. Independent Companion Engine (APEX-Q V1)
         item {
             val apex = snapshot.apexSignal
             TerminalCard(
@@ -292,7 +291,7 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
-        // 3c. Third Independent Companion Engine (STRAT-X V1 — Market Structure & Oscillator)
+        // 3c. Third Independent Companion Engine (STRAT-X V1)
         item {
             val strat = snapshot.stratSignal
             TerminalCard(
@@ -361,7 +360,7 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
-        // 3d. Fourth Independent Companion Engine (PULSE-V V1 — Volatility Squeeze, FVG & Impulse Flow)
+        // 3d. Fourth Independent Companion Engine (PULSE-V V1)
         item {
             val pulse = snapshot.pulseSignal
             TerminalCard(
@@ -430,7 +429,7 @@ fun EngineScreen(snapshot: EngineSnapshot) {
             }
         }
 
-        // 3e. Fifth Truly Orthogonal Engine (MACRO-X V1 — Pure Intermarket DXY, US10Y, Silver & SMT)
+        // 3e. Fifth Truly Orthogonal Engine (MACRO-X V1)
         item {
             val macro = snapshot.macroSignal
             TerminalCard(
@@ -491,6 +490,75 @@ fun EngineScreen(snapshot: EngineSnapshot) {
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 3f. Sixth Independent Engine (SPECTRA-Z V1 — Tri-Timeframe Auction & Gaussian)
+        item {
+            val spectra = snapshot.spectraSignal
+            TerminalCard(
+                borderColor = when (spectra?.direction) {
+                    com.example.core.ApexDirection.BUY -> EmeraldBuy.copy(alpha = 0.55f)
+                    com.example.core.ApexDirection.SELL -> CrimsonSell.copy(alpha = 0.55f)
+                    else -> HairlineBorder
+                }
+            ) {
+                SectionHeader(
+                    title = "Pendamping SPECTRA-Z V1 (M5/Lelang)",
+                    badge = spectra?.let { "${it.direction.label} ${it.convictionPct}%" } ?: "MEMUAT",
+                    badgeColor = when (spectra?.direction) {
+                        com.example.core.ApexDirection.BUY -> EmeraldBuy
+                        com.example.core.ApexDirection.SELL -> CrimsonSell
+                        else -> IceCyan
+                    }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Mesin ortogonal ke-6: memadukan Aroon(25), CCI(20), Ehlers Fisher Gaussian(10), Ekilibrium Harian (PDH/PDL), & konfirmasi mikro M5.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary
+                )
+                if (spectra != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        spectra.factors.forEach { f ->
+                            val fc = when {
+                                f.vote > 0 -> EmeraldBuy
+                                f.vote < 0 -> CrimsonSell
+                                else -> InkSecondary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(fc.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(f.name, style = MaterialTheme.typography.bodySmall, color = InkPrimary, fontWeight = FontWeight.Medium)
+                                    Text(f.readout, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont), color = InkSecondary)
+                                }
+                                StatusPill(
+                                    text = when {
+                                        f.vote > 0 -> "BULL"
+                                        f.vote < 0 -> "BEAR"
+                                        else -> "NETRAL"
+                                    },
+                                    color = fc,
+                                    bgColor = fc.copy(alpha = 0.18f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        MetricCell("ENTRY", String.format(Locale.US, "%.2f", spectra.entryPrice), Modifier.weight(1f), InkPrimary)
+                        MetricCell("SL (1.5 ATR)", String.format(Locale.US, "%.2f", spectra.stopLoss), Modifier.weight(1f), CrimsonSell)
+                        MetricCell("TP1 (1.75R)", String.format(Locale.US, "%.2f", spectra.tp1Price), Modifier.weight(1f), EmeraldBuy)
                     }
                 }
             }

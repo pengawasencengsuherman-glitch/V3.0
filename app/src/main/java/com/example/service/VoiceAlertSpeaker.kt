@@ -10,7 +10,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * On-device, zero-API-key TextToSpeech speaker announcing aligned BUY/SELL confluence signals.
- * Runs safely with Application context inside both UI and 24/5 foreground service.
  */
 class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListener {
 
@@ -82,13 +81,15 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
     ) {
         val dirWord = if (direction == SignalDirection.BUY) "BUY" else "SELL"
         val idText = when {
-            agreementCount >= 5 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. Semua 5 mesin teknikal dan makro sepakat $dirWord."
+            agreementCount >= 6 -> "Perhatian. Sinyal sempurna mutlak XAUUSD searah $dirWord. Seluruh 6 mesin independen dan makro sepakat $dirWord."
+            agreementCount >= 5 -> "Perhatian. Sinyal mutlak XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 4 -> "Perhatian. Sinyal sempurna XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat $dirWord."
             agreementCount >= 3 -> "Perhatian. Sinyal super kuat XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin independen sepakat $dirWord."
             else -> "Perhatian. Sinyal XAUUSD searah $dirWord. $agreementCount dari $totalEngines mesin sepakat."
         }
         val enText = when {
-            agreementCount >= 5 -> "Maximum alert. All 5 technical and macro engines aligned XAUUSD $dirWord."
+            agreementCount >= 6 -> "Maximum hexa alert. All 6 independent technical and macro engines aligned XAUUSD $dirWord."
+            agreementCount >= 5 -> "Maximum alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 4 -> "Perfect alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             agreementCount >= 3 -> "Super alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
             else -> "Alert. $agreementCount of $totalEngines engines aligned XAUUSD $dirWord."
@@ -115,7 +116,6 @@ class VoiceAlertSpeaker(private val context: Context) : TextToSpeech.OnInitListe
             val message = if (isIndonesianSupported) idText else enText
             speakNow(engine, message, utteranceId)
         } else {
-            // Queue the latest alert so it plays as soon as TTS finishes initializing
             pendingMessage = Triple(idText, enText, utteranceId)
         }
     }
