@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import com.example.core.EngineSnapshot
 import com.example.core.LotCalculationResult
 import com.example.core.MonteCarloResult
 import com.example.core.ResonanceMismatchResult
+import com.example.core.SignalDirection
 import com.example.ui.components.MetricCell
 import com.example.ui.components.MonteCarloFanChart
 import com.example.ui.components.SectionHeader
@@ -88,9 +90,13 @@ fun CalculatorScreen(
     onRunMonteCarlo: (Double, Double, Double, Double, Int) -> Unit,
     onRunBacktest: () -> Unit
 ) {
+    val hasLiveRef = snapshot.activeSignal != null || snapshot.quote != null
     val liveEntryDefault = snapshot.activeSignal?.entryPrice ?: snapshot.quote?.mid ?: 2900.0
-    val liveSlDefault = snapshot.activeSignal?.stopLoss ?: (liveEntryDefault - maxOf(snapshot.indicators.atrM15 * 1.2, 4.0))
+    val isLiveSell = (snapshot.activeSignal?.direction ?: snapshot.confluence.direction) == SignalDirection.SELL
+    val liveSlDist = maxOf(snapshot.indicators.atrM15 * 1.2, 4.0)
+    val liveSlDefault = snapshot.activeSignal?.stopLoss ?: if (isLiveSell) liveEntryDefault + liveSlDist else liveEntryDefault - liveSlDist
 
+    var hasUserEditedPrice by remember { mutableStateOf(false) }
     var equityText by remember(config.equityUsd) { mutableStateOf(String.format(Locale.US, "%.0f", config.equityUsd)) }
     var riskText by remember(config.baseRiskPct) { mutableStateOf(String.format(Locale.US, "%.2f", config.baseRiskPct)) }
     var entryText by remember { mutableStateOf(String.format(Locale.US, "%.2f", liveEntryDefault)) }
@@ -98,22 +104,30 @@ fun CalculatorScreen(
     var openCorrText by remember(config.openCorrelatedRiskPct) { mutableStateOf(String.format(Locale.US, "%.2f", config.openCorrelatedRiskPct)) }
     var isMiniContract by remember(config.contractSizeOz) { mutableStateOf(config.contractSizeOz <= 20.0) }
 
+    LaunchedEffect(hasLiveRef, liveEntryDefault, liveSlDefault) {
+        if (hasLiveRef && !hasUserEditedPrice) {
+            entryText = String.format(Locale.US, "%.2f", liveEntryDefault)
+            slText = String.format(Locale.US, "%.2f", liveSlDefault)
+        }
+    }
+
     var mcWrText by remember(config.oosBenchmarkWrPct) { mutableStateOf(String.format(Locale.US, "%.0f", config.oosBenchmarkWrPct)) }
     var mcRrText by remember { mutableStateOf("1.65") }
     var mcCostText by remember { mutableStateOf("0.08") }
 
     val equity = equityText.toDoubleOrNull() ?: config.equityUsd
     val rawRisk = riskText.toDoubleOrNull() ?: config.baseRiskPct
-    // Enforce single-law inverse stress risk cap (Bab 5.1)
     val cappedRisk = min(rawRisk, snapshot.stress.tier.riskCapPct)
     val entry = entryText.toDoubleOrNull() ?: liveEntryDefault
     val sl = slText.toDoubleOrNull() ?: liveSlDefault
     val openCorr = openCorrText.toDoubleOrNull() ?: 0.0
     val contractSize = if (isMiniContract) 10.0 else 100.0
+    // Scale RT commission proportionally when switching between 100oz standard & 10oz mini contracts
+    val scaledCommission = config.commissionRtPerLot * (contractSize / config.contractSizeOz.coerceAtLeast(1.0))
 
     val lotRes = onComputeLot(
         equity, cappedRisk, entry, sl,
-        config.slippageBufferUsd, contractSize, config.commissionRtPerLot,
+        config.slippageBufferUsd, contractSize, scaledCommission,
         config.lotStep, config.minLot, openCorr
     )
 
@@ -133,7 +147,6 @@ fun CalculatorScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Quick fill live price button row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -151,7 +164,8 @@ fun CalculatorScreen(
                             .clickable {
                                 val p = snapshot.quote?.mid ?: return@clickable
                                 val atr = maxOf(snapshot.indicators.atrM15 * 1.2, 3.5)
-                                val isSell = (snapshot.activeSignal?.direction ?: snapshot.confluence.direction) == com.example.core.SignalDirection.SELL
+                                val isSell = (snapshot.activeSignal?.direction ?: snapshot.confluence.direction) == SignalDirection.SELL
+                                hasUserEditedPrice = true
                                 entryText = String.format(Locale.US, "%.2f", p)
                                 slText = String.format(Locale.US, "%.2f", if (isSell) p + atr else p - atr)
                             }
@@ -169,8 +183,8 @@ fun CalculatorScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    NumField("Entry XAUUSD", entryText, { entryText = it }, Modifier.weight(1f))
-                    NumField("Stop Loss", slText, { slText = it }, Modifier.weight(1f))
+                    NumField("Entry XAUUSD", entryText, { hasUserEditedPrice = true; entryText = it }, Modifier.weight(1f))
+                    NumField("Stop Loss", slText, { hasUserEditedPrice = true; slText = it }, Modifier.weight(1f))
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -187,7 +201,6 @@ fun CalculatorScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                // Big Safe Lot Result Box
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -361,7 +374,7 @@ fun CalculatorScreen(
             }
         }
 
-        // 4. Free On-Device Historical Backtest Lab (Conservative SL-First + Real Costs)
+        // 4. Free On-Device Historical Backtest Lab
         item {
             TerminalCard {
                 SectionHeader(

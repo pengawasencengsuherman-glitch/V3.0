@@ -107,7 +107,6 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         repo.startEngineLoop()
-        // Lightweight 1-second UI clock tick for DST clocks & TTL/cooldown countdowns
         viewModelScope.launch {
             while (true) {
                 _nowTickMs.value = System.currentTimeMillis()
@@ -142,7 +141,8 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
                 ZuhriSignalService.start(app)
             } else {
                 ZuhriSignalService.stop(app)
-                repo.startEngineLoop() // keep foreground UI live even when background service is off
+                delay(150L)
+                repo.startEngineLoop()
             }
         }
     }
@@ -152,7 +152,6 @@ class ZuhriViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 ZuhriSignalService.start(app)
             } catch (_: Exception) {
-                // Gracefully keep in-process engine running if OS restricts background start
                 repo.startEngineLoop()
             }
         }

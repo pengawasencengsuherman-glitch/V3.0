@@ -38,13 +38,15 @@ data class BacktestReport(
 /**
  * Free, zero-API-key, conservative on-device walk-forward historical backtester.
  * - Supports up to 1,400 real M15 bars (from cached 60-day Yahoo GC=F warmup vault)
- * - Zero lookahead (only slices <= i are passed into each engine)
+ * - Zero lookahead on BOTH M15 and H1 (H1 bars included only after full H1 close)
  * - Conservative same-bar tie-breaker (SL hit first when both SL & TP touch same bar)
  * - Compares raw SL-first exit vs Dynamic +1.0R -> Breakeven protected exit
  * - Splits Konsensus into In-Sample (60%) vs Out-of-Sample (40%) walk-forward check
- * - Reports best & worst WIB trading hours for session discipline
  */
 object BacktestEngine {
+
+    private const val M15_MS = 15L * 60_000L
+    private const val H1_MS = 60L * 60_000L
 
     fun run(
         candlesM15: List<Candle>,
@@ -77,7 +79,7 @@ object BacktestEngine {
         var isTrades = 0
         var oosNetR = 0.0
         var oosTrades = 0
-        val hourPnlMap = HashMap<Int, Pair<Int, Double>>() // wibHour -> (count, sumR)
+        val hourPnlMap = HashMap<Int, Pair<Int, Double>>()
         val wibCal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Jakarta"))
 
         var avgCostDragSum = 0.0
@@ -86,7 +88,9 @@ object BacktestEngine {
         for (i in startIdx until endIdx) {
             val m15Slice = candlesM15.subList(max(0, i - 70), i + 1)
             val bar = candlesM15[i]
-            val h1Slice = candlesH1.filter { it.timestampMs <= bar.timestampMs }.takeLast(60)
+            val m15CloseMs = bar.timestampMs + M15_MS
+            // Strict zero-lookahead: include only H1 bars already closed at m15CloseMs
+            val h1Slice = candlesH1.filter { it.timestampMs + H1_MS <= m15CloseMs }.takeLast(60)
             val futureBars = candlesM15.subList(i + 1, min(candlesM15.size, i + 1 + maxBarsToHold))
             if (futureBars.size < 3) break
 
@@ -192,7 +196,7 @@ object BacktestEngine {
             rows = rows,
             note = String.format(
                 Locale.US,
-                "Uji konservatif %d bar M15 (SL duluan bila TP & SL di 1 bar, biaya $%.2f/oz). Kolom BE menampilkan efek geser SL ke modal saat +1.0R.",
+                "Uji konservatif %d bar M15 bebas lookahead H1 (SL duluan bila TP & SL di 1 bar, biaya $%.2f/oz). Kolom BE menampilkan efek geser SL ke modal saat +1.0R.",
                 barsTested, totalCostUsd
             ),
             walkForwardSummary = wfSummary,

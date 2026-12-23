@@ -41,8 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.Candle
 import com.example.core.Indicators
-import com.example.core.PullbackEntryZone
 import com.example.core.KeyPriceLevels
+import com.example.core.PullbackEntryZone
 import com.example.core.TradingSignal
 import com.example.ui.theme.AmberGate
 import com.example.ui.theme.BullionGold
@@ -73,8 +73,13 @@ fun LiveCandlestickChart(
 ) {
     val desc = stringResource(R.string.cd_chart_canvas)
     val visibleCandles = remember(candles) { candles.takeLast(52) }
-    val vwapSeries = remember(visibleCandles) { Indicators.sessionVwapSeries(visibleCandles) }
-    val ema20 = remember(visibleCandles) { Indicators.emaSeries(visibleCandles.map { it.close }, 20) }
+    // Compute VWAP & EMA20 on full session series so plotted lines match engine P_anchor exactly
+    val vwapSeries = remember(candles) {
+        Indicators.sessionVwapSeries(candles).takeLast(visibleCandles.size)
+    }
+    val ema20 = remember(candles) {
+        Indicators.emaSeries(candles.map { it.close }, 20).takeLast(visibleCandles.size)
+    }
 
     var selectedIdx by remember(visibleCandles.size) { mutableIntStateOf(-1) }
     val inspected = if (selectedIdx in visibleCandles.indices) visibleCandles[selectedIdx] else visibleCandles.lastOrNull()
@@ -105,7 +110,6 @@ fun LiveCandlestickChart(
                 lo = min(lo, pullbackZone.zoneLow)
                 hi = max(hi, pullbackZone.zoneHigh)
             }
-            // Only expand chart bounds for nearby key levels so candles stay readable
             if (showKeyLevels && keyLevels != null) {
                 val maxExpand = candleSpan * 0.9
                 listOfNotNull(keyLevels.asianHigh, keyLevels.asianLow, keyLevels.prevDayHigh, keyLevels.prevDayLow).forEach { lvl ->
@@ -320,7 +324,7 @@ fun LiveCandlestickChart(
                         drawPath(path, color = IceCyan.copy(alpha = 0.85f), style = Stroke(width = 1.8f, cap = StrokeCap.Round))
                     }
 
-                    // Entry / SL / TP1 overlays (works for ZF-Core AND confluence setups)
+                    // Entry / SL / TP1 overlays
                     if (refEntry != null) {
                         drawLine(
                             color = IceCyan.copy(alpha = 0.9f),
@@ -373,7 +377,7 @@ fun LiveCandlestickChart(
                     }
                 }
 
-                // Right price scale labels aligned to actual plotted bounds (includes SL/TP/Pullback)
+                // Right price scale labels aligned to actual plotted bounds
                 val midLabel = (minP + maxP) / 2.0
                 Column(
                     modifier = Modifier
@@ -403,7 +407,6 @@ fun LiveCandlestickChart(
             }
         }
 
-        // Compact Entry / SL / TP1 / Pullback readout strip below chart when active
         if (refEntry != null && refSl != null && refTp1 != null) {
             Spacer(modifier = Modifier.height(6.dp))
             Row(
@@ -502,7 +505,6 @@ fun MonteCarloFanChart(
 
                 fun yOf(v: Double): Float = (h - ((v - minY) / span) * h).toFloat()
 
-                // 100% baseline & 90% ruin threshold
                 drawLine(
                     color = InkTertiary.copy(alpha = 0.45f),
                     start = Offset(0f, yOf(100.0)),
